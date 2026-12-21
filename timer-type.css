@@ -1,0 +1,28 @@
+@font-face {
+  font-family: "Mecay Timer Digits";
+  src: url("assets/fonts/inter-timer-bold.woff") format("woff");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  unicode-range: U+0030-003A;
+}
+
+.timer-time, .adjust-preview strong {
+  font-family: "Mecay Timer Digits", Arial, sans-serif;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+  letter-spacing: -.028em;
+}
+
+.timer-time.long,
+.overlay-grid .obs-card .timer-time,
+.overlay-grid .obs-card .timer-time.long {
+  letter-spacing: -.028em;
+}
+
+@media (max-width: 680px) {
+  body:not(.overlay) .topbar {
+    background: #141417;
+  }
+}
