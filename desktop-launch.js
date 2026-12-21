@@ -17,7 +17,7 @@
     setup.href='desktop.html'+(isDemo?'?demo=1':'');
     if(windows&&!isDemo){
       const download=el('a','btn ghost mecay-desktop-download','Windows için indir');
-      download.href='desktop/Mecay_Timer_Setup_v1.6.exe';download.setAttribute('download','');
+      download.href='desktop/Mecay_Timer_Setup_v1.6.1.exe';download.setAttribute('download','');
       holder.append(primary,download,setup);
     }else holder.append(primary,setup);target.append(holder);
   }
