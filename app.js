@@ -1,0 +1,467 @@
+(function(){
+'use strict';
+const C=window.TimerCore, cfg=window.MECAY_TIMER_CONFIG||{}, $=id=>document.getElementById(id);
+const overlay=document.body.dataset.overlay==='true';
+const demo=new URLSearchParams(location.search).get('demo')==='1';
+const icons={
+  bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  timer:'<circle cx="12" cy="13" r="8"/><path d="M9 2h6M12 2v3M18 5l2-2M12 9v4l3 2"/>',
+  share:'<path d="M8 12h8M14 5l7 7-7 7M12 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7"/>',
+  lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
+  logout:'<path d="M10 17l5-5-5-5M15 12H3M14 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  monitor:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
+  external:'<path d="M13 5h6v6M19 5l-8 8M19 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
+  keyboard:'<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  close:'<path d="m6 6 12 12M18 6 6 18"/>',
+  play:'<path d="m8 5 12 7-12 7z"/>',
+  pause:'<path d="M9 5v14M15 5v14"/>',
+  restart:'<path d="M3 12a9 9 0 1 1 3 7M3 12V5M3 12h7"/>',
+  reset:'<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  edit:'<path d="m15 5 4 4M4 20l4-1L20 7a2 2 0 0 0-3-3L5 16z"/>',
+  trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>'
+};
+const icon=name=>'<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(icons[name]||'')+'</svg></span>';
+document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon).replace(/^<span[^>]*>|<\/span>$/g,''));
+let rows=[],client=null,admin=false,sessionPresent=false,initial=false,online=false,realtime=false,inFlight=null,again=false,clock=null,lastSuccess=0,toastId,editing=null,deleting=null;
+const busy=new Set(),lastRendered=new Map(),undoMap=new Map();
+let adjustment=null,notificationOffsets=[];
+let lastLayout='';
+const demoKey='mecay-timer-demo-v1';
+const statuses={running:'CANLI',paused:'DURAKLATILDI',finished:'HAZIR',expired:'BİTTİ',idle:'BEKLEMEDE'};
+function now(){return clock?clock.server+(performance.now()-clock.local):Date.now()}
+function setClock(server,t0,t1){
+  if(!Number.isFinite(server))return;
+  const rtt=t1-t0;
+  if(clock && rtt>2500)return;
+  clock={server:server+rtt/2,local:t1,rtt};
+}
+function configured(){
+  try{
+    const u=new URL(cfg.supabaseUrl);
+    if(u.protocol!=='https:'||!cfg.supabaseKey)return false;
+    if(cfg.supabaseKey.startsWith('sb_secret_'))return false;
+    if(cfg.supabaseKey.startsWith('eyJ')){
+      const payload=JSON.parse(atob(cfg.supabaseKey.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+      if(payload.role!=='anon')return false;
+    }else if(!cfg.supabaseKey.startsWith('sb_publishable_'))return false;
+    return true;
+  }catch{return false}
+}
+function connection(status,message){
+  online=status==='online'||status==='demo';
+  if(!overlay){
+    $('connection').className='connection '+status;
+    $('connection-text').textContent=message;
+    $('connection').title=message;
+  }
+}
+function errorBanner(message){if(!overlay){$('error-banner').hidden=!message;$('error-banner').textContent=message||''}}
+function toast(message){if(overlay)return;clearTimeout(toastId);$('toast').textContent=message;$('toast').hidden=false;toastId=setTimeout(()=>$('toast').hidden=true,4200)}
+function getUrl(file,includeDemo=true){
+  const u=new URL(file,location.href);
+  if(demo&&includeDemo)u.searchParams.set('demo','1');
+  return u.href;
+}
+async function copy(value){try{await navigator.clipboard.writeText(value);toast('Bağlantı kopyalandı.')}catch{window.prompt('Bağlantıyı kopyala:',value)}}
+function setAdmin(value){
+  const changed=admin!==value;
+  admin=value;
+  if(overlay)return;
+  document.querySelectorAll('.admin-only').forEach(el=>el.hidden=!admin);
+  $('login').hidden=admin||(!demo&&!configured());
+  $('logout').hidden=!admin;
+  $('view-label').textContent=admin?'YÖNETİM PANELİ':'CANLI TAKİP';
+  $('page-title').innerHTML=admin?'Sayaç yönetimi<span class="gold-text">.</span>':'Canlı sayaçlar<span class="gold-text">.</span>';
+  $('page-description').textContent=admin?'Sayaçlarını başlat, yönet ve yayına al.':'Tüm sayaçlar tek bir ortak zamanla senkronize.';
+  $('list-title').textContent=admin?'Tüm sayaçlar':'Aktif sayaçlar';
+  if(changed){
+    lastLayout='';
+    if(!admin){for(const id of ['timer-dialog','delete-dialog','adjust-dialog'])if($(id).open)$(id).close()}
+  }
+}
+function getDemoRows(){
+  const raw=localStorage.getItem(demoKey);
+  if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))return parsed}
+  const t=Date.now();
+  const r=[['Sayaç 1',300,222],['Sayaç 2',300,98]].map(([name,d,l],i)=>({
+    id:crypto.randomUUID(),name,duration_seconds:d,cycle_seconds:d,state:'running',
+    end_at:new Date(t+l*1000).toISOString(),paused_ms:null,broadcast:true,
+    created_at:new Date(t+i).toISOString(),updated_at:new Date(t).toISOString(),version:1,notify_start:false,notify_offsets:[15,0]
+  }));
+  localStorage.setItem(demoKey,JSON.stringify(r));return r;
+}
+function pullDemo(){
+  try{rows=C.order(getDemoRows());initial=true;lastSuccess=performance.now();clock=null;connection('demo','Yerel demo');errorBanner('')}
+  catch(e){connection('offline','Demo depolaması kapalı');errorBanner('Demo yerel depolamaya erişemiyor. Tarayıcı izinlerini kontrol et.')}
+  render();
+}
+function getRowsNow(){
+  const t=now();
+  const staleOverlay=overlay&&!demo&&performance.now()-lastSuccess>45000;
+  return rows.map((row,index)=>({row,index,state:C.stateOf(row,t)}))
+    .filter(o=>!staleOverlay&&(overlay?o.row.broadcast&&o.state.visible:admin||o.state.visible));
+}
+function canUndo(row){const u=undoMap.get(row.id);return !!u&&u.version===row.version&&u.expires>now()}
+function render(){
+  if(!initial)return;
+  const list=$('timer-list'), items=getRowsNow(), allNow=rows.map(r=>({r,s:C.stateOf(r,now())}));
+  const key=(admin?'admin':'view')+'|'+items.map(o=>o.row.id+':'+o.row.version+':'+o.state.status+':'+busy.has(o.row.id)+':'+canUndo(o.row)).join('|');
+  if(key!==lastLayout){
+    lastLayout=key;lastRendered.clear();list.replaceChildren();
+    for(const o of items){
+      const node=makeCard(o.row,o.state,o.index);
+      list.append(node.el);lastRendered.set(o.row.id,node);
+    }
+  }
+  if(!overlay){
+    $('active-count').textContent=allNow.filter(o=>o.s.status==='running'||o.s.status==='paused').length;
+    $('broadcast-count').textContent=allNow.filter(o=>o.r.broadcast&&o.s.visible).length;
+    $('timer-count').textContent=items.length+' sayaç';
+    $('empty').hidden=items.length!==0;
+    $('empty-title').textContent=admin?'Henüz sayaç oluşturulmadı.':'Şu anda aktif sayaç yok.';
+    $('empty-description').textContent=admin?'İlk sayacını oluşturarak geri sayımı başlat.':'Yeni bir sayaç başlatıldığında burada otomatik olarak görünecek.';
+  }
+  for(const o of items)updateCard(lastRendered.get(o.row.id),o.state);
+  if(!overlay&&$('adjust-dialog').open)refreshAdjustPreview();
+  for(const [id,u] of undoMap)if(u.expires<=now())undoMap.delete(id);
+}
+function makeEl(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+function makeBtn(label,ic,cls,onClick,title){
+  const b=makeEl('button','btn '+cls);
+  b.type='button';b.innerHTML=icon(ic)+(label?'<span></span>':'');
+  if(label)b.lastElementChild.textContent=label;
+  if(title){b.title=title;b.setAttribute('aria-label',title)}
+  b.addEventListener('click',onClick);return b;
+}
+function makeOverlayCard(row,s){
+  const el=makeEl('article','timer-card obs-card');el.dataset.id=row.id;
+  const dial=makeEl('div','obs-dial'),ring=makeEl('div','obs-ring'),inner=makeEl('div','obs-ring-inner');
+  inner.innerHTML=icon('timer');ring.append(inner);dial.append(ring);
+  const content=makeEl('div','obs-content'),top=makeEl('div','obs-top');
+  const name=makeEl('h3','timer-name',row.name),pill=makeEl('span','obs-state',statuses[s.status]);top.append(name,pill);
+  const time=makeEl('div','timer-time',C.format(s.left));time.setAttribute('aria-label','Kalan süre');
+  content.append(top,time);el.append(dial,content);
+  return {el,time,ring,pill};
+}
+function makeCard(row,s,index){
+  if(overlay)return makeOverlayCard(row,s);
+  const el=makeEl('article','timer-card');el.dataset.id=row.id;
+  const top=makeEl('div','timer-top'),mark=makeEl('span','mark');mark.innerHTML=icon('timer');
+  const name=makeEl('h3','timer-name',row.name),pill=makeEl('span','state-pill',statuses[s.status]);
+  top.append(mark,name,pill);
+  const time=makeEl('div','timer-time',C.format(s.left));time.setAttribute('aria-label','Kalan süre');
+  const track=makeEl('div','progress-track'),bar=makeEl('div','progress-bar');track.append(bar);track.setAttribute('aria-hidden','true');
+  el.append(top,time,track);
+  if(!overlay){
+    const meta=makeEl('div','timer-meta');
+    const base=row.state==='idle'?row.duration_seconds:row.cycle_seconds;
+    meta.append(makeEl('span','', 'Tur süresi: '+C.format(base*1000)),makeEl('span','',s.status==='finished'?'15 sn boyunca görünür':s.status==='expired'?'Tur tamamlandı':s.status==='idle'?'Başlatılmaya hazır':'Kalan süre'));
+    el.append(meta);
+    const labels=[];
+    if(row.notify_start)labels.push('Başlangıç');
+    for(const sec of [...(row.notify_offsets||[])].sort((a,b)=>b-a))labels.push(C.milestoneLabel(sec));
+    if(labels.length||admin){
+      const notice=makeEl('div','timer-notifications'),bell=makeEl('span','icon');bell.innerHTML=icon('bell').replace(/^<span[^>]*>|<\/span>$/g,'');
+      notice.append(bell,makeEl('span','',labels.length?labels.join(' · '):'Bildirim zamanı seçilmedi'));
+      el.append(notice);
+    }
+  }
+  if(admin&&!overlay){
+    const actions=makeEl('div','card-actions');
+    const primary=makeBtn(s.status==='idle'?'Başlat':'Tekrar başlat',s.status==='idle'?'play':'restart','gold primary-action',()=>mutate('restart',row));
+    actions.append(primary);
+    if(s.status==='running')actions.append(makeBtn('','pause','outline icon-btn',()=>mutate('pause',row),'Duraklat'));
+    else if(s.status==='paused')actions.append(makeBtn('','play','outline icon-btn',()=>mutate('resume',row),'Devam et'));
+    if(s.status!=='idle')actions.append(makeBtn('','reset','outline icon-btn',()=>mutate('reset',row),'Sıfırla'));
+    actions.append(makeBtn('','edit','ghost icon-btn',()=>openTimer(row),'Düzenle'),makeBtn('','trash','ghost icon-btn',()=>openDelete(row),'Sil'));
+    el.append(actions);
+    if(['running','paused'].includes(s.status)){
+      const adjust=makeEl('div','adjust-controls');
+      const heading=makeEl('div','adjust-heading','Kalan süreyi düzelt');
+      adjust.append(heading);
+      const buttons=makeEl('div','adjust-grid');
+      for(const n of [-60,-10,-1,60,10,1]){
+        const b=makeEl('button','adjust-button '+(n<0?'negative':'positive'),(n>0?'+':'')+n+' sn');
+        b.type='button';b.setAttribute('aria-label',(n>0?'+':'')+n+' saniye düzelt');b.onclick=()=>openAdjust(row,n);buttons.append(b);
+      }
+      adjust.append(buttons);el.append(adjust);
+    }
+    if(canUndo(row)){
+      const undo=makeBtn('Son düzeltmeyi geri al','restart','outline undo-button',()=>mutate('undo_adjust',row));el.append(undo);
+    }
+    const bottom=makeEl('div','card-bottom'),label=makeEl('label','switch-label broadcast-label'+(row.broadcast?' on':''));
+    const input=makeEl('input');input.type='checkbox';input.checked=row.broadcast;input.setAttribute('aria-label',row.name+' yayına al');
+    const sw=makeEl('span','switch'),txt=makeEl('span','',row.broadcast?'Yayına açık':'Yayına kapalı');label.append(input,sw,txt);
+    input.addEventListener('change',()=>{input.checked=row.broadcast;mutate('broadcast',row,{broadcast:!row.broadcast})});
+    bottom.append(label);
+    if(index<9){const key=makeEl('div','key-badge');key.append(makeEl('kbd','',String(index+1)),makeEl('span','','Kısayol'));bottom.append(key)}
+    el.append(bottom);
+    if(busy.has(row.id))el.querySelectorAll('button,input').forEach(e=>e.disabled=true);
+  }
+  return {el,time,bar,pill};
+}
+function updateCard(node,s){
+  if(!node)return;
+  const val=C.format(s.left);
+  if(node.time.textContent!==val)node.time.textContent=val;
+  node.time.classList.toggle('long',val.length>5);
+  if(node.bar)node.bar.style.width=(s.progress*100).toFixed(2)+'%';
+  if(node.ring)node.ring.style.setProperty('--progress',(s.progress*360).toFixed(1)+'deg');
+  node.el.className='timer-card '+(overlay?'obs-card ':'')+C.level(s)+' '+s.status;
+  if(node.pill)node.pill.textContent=statuses[s.status];
+}
+async function loadSdk(){
+  if(window.supabase&&window.supabase.createClient)return;
+  const urls=['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2','https://unpkg.com/@supabase/supabase-js@2'];
+  for(const src of urls){
+    try{
+      await new Promise((resolve,reject)=>{
+        const script=document.createElement('script');script.src=src;script.async=true;
+        const timeout=setTimeout(()=>{script.remove();reject(Error('SDK timeout'))},10000);
+        script.onload=()=>{clearTimeout(timeout);resolve()};
+        script.onerror=()=>{clearTimeout(timeout);script.remove();reject(Error('SDK yüklenemedi'))};
+        document.head.append(script);
+      });
+      if(window.supabase&&window.supabase.createClient)return;
+    }catch{}
+  }
+  throw Error('Supabase bağlantı kütüphanesi yüklenemedi. İnternet bağlantını kontrol et.');
+}
+async function pull(){
+  if(demo){pullDemo();return true}
+  if(!client)return false;
+  if(inFlight){again=true;return inFlight}
+  inFlight=(async()=>{
+    const t0=performance.now();
+    try{
+      const abort=new AbortController();
+      const timeout=setTimeout(()=>abort.abort(),8000);
+      let result;
+      try{result=await client.rpc('lt_snapshot').abortSignal(abort.signal)}finally{clearTimeout(timeout)}
+      if(result.error)throw Error(result.error.message);
+      const data=result.data;
+      if(!data||!Array.isArray(data.timers))throw Error('Geçersiz sunucu yanıtı.');
+      const t1=performance.now();setClock(Number(data.server_ms),t0,t1);
+      rows=C.order(data.timers);lastSuccess=performance.now();initial=true;
+      connection('online','Canlı bağlantı');
+      if(!overlay){
+        $('dashboard').hidden=false;$('setup').hidden=true;
+        setAdmin(sessionPresent&&data.is_admin===true);
+        errorBanner('');
+      }
+      render();return true;
+    }catch(e){
+      connection('offline','Bağlantı kesildi');
+      if(!overlay&&!initial)$('setup').hidden=false;
+      if(!overlay)errorBanner(initial?'Bağlantı koptu. Bilinen süreler ilerlemeye devam ediyor; yeni işlemler için bağlantının gelmesini bekle.':'Sunucuya bağlanılamadı. Supabase URL, anahtar ve SQL kurulumunu kontrol et. '+e.message);
+      return false;
+    }finally{
+      inFlight=null;
+      if(again){again=false;setTimeout(pull,30)}
+    }
+  })();
+  return inFlight;
+}
+async function initRemote(){
+  try{
+    await loadSdk();
+    client=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseKey,{
+      auth:{persistSession:!overlay,autoRefreshToken:!overlay,detectSessionInUrl:false,
+        storageKey:'mecay-timer-auth-v1'}
+    });
+    if(!overlay){
+      const {data}=await client.auth.getSession();sessionPresent=!!data.session;
+      client.auth.onAuthStateChange((event,session)=>{
+        // SDK auth kilidinin içinde başka Supabase sorgusu beklenmez.
+        sessionPresent=!!session;
+        setTimeout(()=>{if(!session)setAdmin(false);pull()},0);
+      });
+    }
+    if(!overlay)window.MecayPush?.attach(client);
+    await pull();
+    client.channel('lt-timer-updates').on('postgres_changes',{event:'*',schema:'public',table:'lt_timers'},()=>pull())
+      .subscribe(status=>{realtime=status==='SUBSCRIBED';if(realtime)pull()});
+    setInterval(()=>{if(!inFlight&&(performance.now()-lastSuccess>(realtime?10000:1800)))pull()},1000);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
+    window.addEventListener('online',pull);
+  }catch(e){connection('offline','Bağlantı yok');errorBanner(e.message);if(!overlay){$('login').disabled=true;if(!initial)$('setup').hidden=false;}}
+}
+async function mutate(action,row,params={},errorTarget=null){
+  if(!admin||overlay)return false;
+  if(!online&&!demo){const msg='Bağlantı yok. İşlem gönderilemedi.';if(errorTarget){errorTarget.textContent=msg;errorTarget.hidden=false}else toast(msg);return false}
+  const id=row?.id||'new',actionStarted=now();
+  if(busy.has(id))return false;
+  busy.add(id);render();
+  try{
+    if(demo){
+      let curr=getDemoRows(),r=curr.find(x=>x.id===row?.id),n=Date.now();
+      if(action==='create'){
+        const d=params.duration;let newRow={id:crypto.randomUUID(),name:params.name,duration_seconds:d,cycle_seconds:d,state:'idle',end_at:null,paused_ms:null,broadcast:params.broadcast,created_at:new Date(n).toISOString(),updated_at:new Date(n).toISOString(),version:1,notify_start:!!params.notifyStart,notify_offsets:params.notifyOffsets||[0]};
+        if(params.start)newRow=C.applyAction(newRow,'restart',n);
+        curr.push(newRow);
+      }else{
+        if(!r||r.version!==row.version)throw Error('Sayaç değişti. Tekrar deneyin.');
+        if(action==='delete')curr=curr.filter(x=>x.id!==id);
+        else{
+          const u=undoMap.get(id);
+          const args=action==='undo_adjust'?{previous:u?.previous,expires:u?.expires}:params;
+          curr=curr.map(x=>x.id===id?C.applyAction(x,action,n,args):x);
+        }
+      }
+      localStorage.setItem(demoKey,JSON.stringify(curr));pullDemo();
+    }else{
+      const result=await client.rpc('lt_timer_action',{
+        p_action:action,p_id:row?.id||null,p_version:row?.version||null,
+        p_name:params.name??null,p_duration:params.duration??null,p_broadcast:params.broadcast??null,p_start:params.start??false,p_delta:params.delta??null,p_notify_start:params.notifyStart??null,p_notify_offsets:params.notifyOffsets??null
+      });
+      if(result.error)throw Error(result.error.message);
+      const ok=await pull();
+      if(!ok)toast('İşlem kaydedildi; sunucu yenilemesi bekleniyor.');
+    }
+    if(action==='adjust')undoMap.set(id,{version:Number(row.version)+1,previous:row,expires:actionStarted+10000});
+    else if(action!=='create')undoMap.delete(id);
+    const messages={adjust:'Süre düzeltildi. 10 saniye geri alınabilir.',undo_adjust:'Son düzeltme geri alındı.',create:'Sayaç oluşturuldu.',restart:'Sayaç başlatıldı.',pause:'Sayaç duraklatıldı.',resume:'Sayaç devam ediyor.',reset:'Sayaç sıfırlandı.',edit:'Ayarlar kaydedildi.',delete:'Sayaç silindi.',broadcast:params.broadcast?'Yayın gösterimi açıldı.':'Yayın gösterimi kapatıldı.'};
+    toast(messages[action]||'İşlem tamamlandı.');return true;
+  }catch(e){
+    const msg=e.message||'İşlem tamamlanamadı.';
+    if(errorTarget){errorTarget.textContent=msg;errorTarget.hidden=false}else toast(msg);
+    if(!demo)await pull();
+    return false;
+  }finally{busy.delete(id);render()}
+}
+function openAdjust(row,delta){
+  if(!admin||busy.has(row.id))return;
+  adjustment={row,delta};$('adjust-name').textContent=row.name;$('adjust-error').hidden=true;
+  $('adjust-submit').disabled=false;$('adjust-submit').textContent=(delta>0?'+':'')+delta+' sn uygula';
+  $('adjust-dialog').showModal();refreshAdjustPreview();
+}
+function refreshAdjustPreview(){
+  if(!adjustment||!$('adjust-dialog').open)return;
+  const {row,delta}=adjustment,latest=rows.find(r=>r.id===row.id);
+  if(!latest||latest.version!==row.version){$('adjust-submit').disabled=true;$('adjust-error').hidden=false;$('adjust-error').textContent='Sayaç başka bir yerde değişti. Kapatıp yeniden seç.';return}
+  const state=C.stateOf(latest,now());
+  if(!['running','paused'].includes(state.status)){$('adjust-submit').disabled=true;$('adjust-error').hidden=false;$('adjust-error').textContent='Sayaç artık aktif değil.';return}
+  const target=C.adjustRemaining(state.left,delta);
+  $('adjust-before').textContent=C.format(state.left);$('adjust-after').textContent=C.format(target);
+  $('adjust-description').textContent='Bu işlem yalnızca mevcut turu değiştirir. En az 1 saniye korunur; onaydan sonra 10 saniye içinde geri alınabilir.';
+}
+function renderOffsets(){
+  const list=$('offset-list');list.replaceChildren();
+  for(const n of [...notificationOffsets].sort((a,b)=>b-a)){
+    const b=makeEl('button','offset-tag',C.milestoneLabel(n)+' ×');b.type='button';b.setAttribute('aria-label',C.milestoneLabel(n)+' bildirimini kaldır');
+    b.onclick=()=>{notificationOffsets=notificationOffsets.filter(x=>x!==n);renderOffsets()};list.append(b);
+  }
+  if(!notificationOffsets.length)list.append(makeEl('span','muted','Özel geri sayım uyarısı eklenmedi.'));
+  document.querySelectorAll('[data-offset]').forEach(b=>b.setAttribute('aria-pressed',String(notificationOffsets.includes(Number(b.dataset.offset)))));
+}
+function changeOffset(n,toggle=false){
+  const err=$('offset-error');err.hidden=true;
+  if(notificationOffsets.includes(n)){if(toggle)notificationOffsets=notificationOffsets.filter(x=>x!==n);renderOffsets();return}
+  if(!Number.isInteger(n)||n<1||n>86400||notificationOffsets.length>=19){err.textContent='1 saniye–24 saat arasında, en fazla 19 ara uyarı ekle.';err.hidden=false;return}
+  notificationOffsets.push(n);renderOffsets();
+}
+function fillDuration(s){const [h,m,sec]=C.splitDuration(s);$('hours').value=h;$('minutes').value=m;$('seconds').value=sec}
+function openTimer(row=null){
+  if(!admin)return;
+  editing=row;$('timer-dialog-title').textContent=row?'Sayacı düzenle':'Yeni sayaç';
+  $('timer-name').value=row?.name||'';fillDuration(row?.duration_seconds||300);
+  $('timer-broadcast').checked=row?.broadcast||false;$('start-now').checked=true;
+  const offs=row?.notify_offsets??[0];notificationOffsets=offs.filter(n=>n>0);
+  $('notify-start').checked=!!row?.notify_start;$('notify-end').checked=offs.includes(0);$('offset-error').hidden=true;renderOffsets();
+  $('start-panel').hidden=!!row;$('edit-hint').hidden=!row;
+  $('timer-error').hidden=true;$('timer-submit').textContent=row?'Kaydet':'Oluştur ve başlat';
+  $('timer-dialog').showModal();$('timer-name').focus();
+}
+function openDelete(row){
+  if(!admin)return;
+  deleting=row;$('delete-text').textContent='“'+row.name+'” kalıcı olarak silinecek ve bütün ekranlardan kaldırılacak.';
+  $('delete-error').hidden=true;$('delete-dialog').showModal();
+}
+function bindUi(){
+  const shareUrl=()=>{
+    try{
+      const base=new URL(cfg.siteUrl);
+      if(base.protocol==='https:')return new URL('index.html',base.href.endsWith('/')?base.href:base.href+'/').href;
+    }catch{}
+    return getUrl('index.html',false);
+  };
+  $('share').addEventListener('click',()=>{
+    const msg='Mecay Timer ⏱️\nCanlı sayaçları takip et. Herkes için aynı süre, tek bağlantı.\n'+shareUrl();
+    window.open('https://wa.me/?text='+encodeURIComponent(msg),'_blank','noopener,noreferrer');
+  });
+  $('copy-obs').addEventListener('click',()=>copy(getUrl('overlay.html')));
+  $('open-obs').href=getUrl('overlay.html');
+  $('new-timer').onclick=()=>openTimer();$('empty-create').onclick=()=>openTimer();
+  $('login').onclick=()=>{if(demo){setAdmin(true);render();return}$('login-error').hidden=true;$('login-dialog').showModal()};
+  $('logout').onclick=async()=>{
+    if(demo){setAdmin(false);render();return}
+    if(!client)return;
+    const {error}=await client.auth.signOut({scope:'local'});
+    if(error){toast('Çıkış yapılamadı: '+error.message);return}
+    sessionPresent=false;setAdmin(false);render();pull();
+  };
+  $('login-form').addEventListener('submit',async e=>{
+    e.preventDefault();if(!client)return;
+    const btn=$('login-submit'),err=$('login-error');btn.disabled=true;err.hidden=true;
+    try{
+      const {error}=await client.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});
+      if(error)throw Error('E-posta veya şifre hatalı.');
+      sessionPresent=true;await pull();
+      if(!admin)await pull();
+      if(!admin){await client.auth.signOut({scope:'local'});throw Error('Bu hesap yönetici olarak yetkilendirilmemiş veya sunucu doğrulanamadı.')}
+      $('password').value='';$('login-dialog').close();toast('Yönetici girişi başarılı.');
+    }catch(e){err.textContent=e.message;err.hidden=false}
+    finally{btn.disabled=false}
+  });
+  for(const b of document.querySelectorAll('[data-close]'))b.addEventListener('click',()=>$(b.dataset.close).close());
+  for(const b of document.querySelectorAll('[data-offset]'))b.addEventListener('click',()=>changeOffset(Number(b.dataset.offset),true));
+  $('add-offset').onclick=()=>{
+    const m=$('offset-min').value,s=$('offset-sec').value;
+    if(!/^\d+$/.test(m)||!/^\d+$/.test(s)||Number(s)>59){$('offset-error').textContent='Geçerli dakika ve saniye gir.';$('offset-error').hidden=false;return}
+    changeOffset(Number(m)*60+Number(s));
+  };
+  $('adjust-form').addEventListener('submit',async e=>{
+    e.preventDefault();if(!adjustment)return;
+    const btn=$('adjust-submit'),err=$('adjust-error');if(btn.disabled)return;btn.disabled=true;err.hidden=true;
+    const ok=await mutate('adjust',adjustment.row,{delta:adjustment.delta},err);
+    if(ok&&$('adjust-dialog').open)$('adjust-dialog').close();else if(!ok){btn.disabled=false;refreshAdjustPreview()}
+  });
+  for(const b of document.querySelectorAll('[data-preset]'))b.addEventListener('click',()=>fillDuration(Number(b.dataset.preset)));
+  $('start-now').onchange=()=>$('timer-submit').textContent=$('start-now').checked?'Oluştur ve başlat':'Sayaç oluştur';
+  $('timer-form').addEventListener('submit',async e=>{
+    e.preventDefault();const err=$('timer-error'),btn=$('timer-submit');
+    const duration=C.parseDuration($('hours').value,$('minutes').value,$('seconds').value),name=$('timer-name').value.trim();
+    if(!name||!duration){err.hidden=false;err.textContent='İsim ve 1 saniye–24 saat arasında geçerli bir süre gir.';return}
+    let notifyOffsets;
+    try{notifyOffsets=C.normalizeOffsets([...notificationOffsets,...($('notify-end').checked?[0]:[])],duration)}
+    catch(e){err.textContent=e.message;err.hidden=false;return}
+    btn.disabled=true;err.hidden=true;
+    const ok=await mutate(editing?'edit':'create',editing,{name,duration,broadcast:$('timer-broadcast').checked,start:$('start-now').checked,notifyStart:$('notify-start').checked,notifyOffsets},err);
+    btn.disabled=false;if(ok&&$('timer-dialog').open)$('timer-dialog').close();
+  });
+  $('delete-form').addEventListener('submit',async e=>{
+    e.preventDefault();const btn=e.currentTarget.querySelector('[type=submit]');btn.disabled=true;
+    const ok=await mutate('delete',deleting,{},$('delete-error'));btn.disabled=false;if(ok&&$('delete-dialog').open)$('delete-dialog').close()
+  });
+  document.addEventListener('keydown',e=>{
+    if(!admin||!$('shortcuts-enabled').checked||e.repeat||e.ctrlKey||e.altKey||e.metaKey||document.querySelector('dialog[open]')||/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)||document.activeElement?.isContentEditable)return;
+    const m=/^(Digit|Numpad)([1-9])$/.exec(e.code||'');if(!m)return;
+    const r=rows[Number(m[2])-1];if(!r)return;
+    if(e.shiftKey){
+      const s=C.stateOf(r,now());
+      if(s.status==='running'){e.preventDefault();mutate('pause',r)}
+      else if(s.status==='paused'){e.preventDefault();mutate('resume',r)}
+    }else{e.preventDefault();mutate('restart',r)}
+  });
+}
+if(!overlay)bindUi();
+if(demo){
+  if(!overlay){$('demo-banner').hidden=false;$('dashboard').hidden=false;setAdmin(true)}
+  pullDemo();window.addEventListener('storage',e=>{if(e.key===demoKey)pullDemo()});
+}else if(configured()){if(!overlay)$('login').disabled=true;initRemote().then(()=>{if(!overlay)$('login').disabled=!client})}
+else if(!overlay){$('setup').hidden=false;$('login').hidden=true;connection('offline','Kurulum gerekli')}
+setInterval(render,100);
+})();
