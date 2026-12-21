@@ -1,0 +1,24 @@
+/* Mecay Timer 1.5 — only OBS and browser game views, after base style.css. */
+.overlay-grid .obs-card.running .obs-state{display:none!important}
+.overlay-grid .obs-card .timer-name{
+  flex:1;min-width:0;font-size:22px;line-height:1.14;font-weight:750;
+  letter-spacing:.05px;color:#f5ebd6;max-height:2.28em;
+  overflow-wrap:anywhere
+}
+.overlay-grid .obs-card .obs-state{font-size:9px}
+/* Replaced the changing conic-gradient with a static track and a single,
+   non-animated SVG stroke; no drop-shadow/filter on the changing surface. */
+.overlay-grid .obs-dial{filter:none!important}
+.overlay-grid .obs-ring{background:transparent!important;border:0;position:relative;isolation:isolate;filter:none!important}
+.overlay-grid .obs-ring::before{display:none}
+.obs-arc{display:block;width:100%;height:100%;position:absolute;inset:0;pointer-events:none;overflow:visible;filter:none!important}
+.obs-arc-track,.obs-arc-fill{fill:none;stroke-width:5;stroke-linecap:butt;transition:none!important;animation:none!important;filter:none!important}
+.obs-arc-track{stroke:#51483a}
+.obs-arc-fill{stroke:var(--obs-accent);stroke-dasharray:var(--ring-filled,213.628300 213.628300);stroke-dashoffset:0;opacity:var(--ring-opacity,1)}
+/* Explicit, non-wrapping layout. URL without layout remains horizontal. */
+body.overlay[data-layout="horizontal"] .overlay-grid{flex-direction:row;flex-wrap:nowrap;align-items:flex-start;justify-content:center}
+body.overlay[data-layout="horizontal"] .overlay-grid .obs-card{flex:0 1 360px;min-width:0}
+body.overlay[data-layout="vertical"] .overlay-grid{flex-direction:column;flex-wrap:nowrap;align-items:center;justify-content:flex-start}
+body.overlay[data-layout="vertical"] .overlay-grid .obs-card{flex:none;width:min(100%,360px);max-width:415px}
+@media(max-width:420px){.overlay-grid .obs-card .timer-name{font-size:19px}}
+@media(max-width:300px){.overlay-grid .obs-card .timer-name{font-size:16px}}

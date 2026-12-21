@@ -28,6 +28,41 @@
     const total=h*3600+m*60+s;
     return h>=0&&h<=24&&m>=0&&m<=59&&s>=0&&s<=59&&total>=1&&total<=86400?total:null;
   }
+  // Türkiye saati (UTC+03:00). The date is explicit; never silently roll to tomorrow.
+  function turkeyDate(now){return new Date(now+3*3600000).toISOString().slice(0,10)}
+  function clockTarget(date,time,now){
+    const d=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date)), t=/^(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(time));
+    if(!d||!t||!Number.isFinite(now))throw Error('Bitiş tarihi ve saati seç.');
+    const year=Number(d[1]),month=Number(d[2]),day=Number(d[3]),hour=Number(t[1]),minute=Number(t[2]),second=Number(t[3]||0);
+    if(year<2000||month<1||month>12||day<1||day>31||hour>23||minute>59||second>59)throw Error('Geçerli bir tarih ve saat seç.');
+    const wall=Date.UTC(year,month-1,day,hour,minute,second);
+    const check=new Date(wall);
+    if(check.getUTCFullYear()!==year||check.getUTCMonth()!==month-1||check.getUTCDate()!==day)throw Error('Geçerli bir tarih seç.');
+    const target=wall-3*3600000,delta=target-now;
+    if(delta<=0)throw Error('Bitiş saati geçmiş. Yeni bir saat veya yarının tarihini seç.');
+    if(delta>86400000)throw Error('Bitiş saati gelecek 24 saat içinde olmalı.');
+    return {target,iso:new Date(target).toISOString(),duration:Math.ceil(delta/1000),remaining:delta};
+  }
+  function exactDuration(target,now){
+    const end=typeof target==='number'?target:Date.parse(target),delta=end-now;
+    if(!Number.isFinite(end)||!Number.isFinite(now)||delta<=0||delta>86400000)throw Error('Gelecek 24 saat içinde yeni bir bitiş saati seç.');
+    return {end,duration:Math.ceil(delta/1000)};
+  }
+  function ringProgress(value){
+    const p=Number.isFinite(value)?Math.max(0,Math.min(1,value)):0;
+    const circumference=2*Math.PI*34;
+    return {dash:(p*circumference).toFixed(6)+' '+circumference.toFixed(6),opacity:p>0?'1':'0'};
+  }
+  // Static SVG markup; dynamic values are assigned through CSS numeric properties.
+  const RING_SVG='<svg class="obs-arc" viewBox="0 0 76 76" aria-hidden="true" focusable="false"><circle class="obs-arc-track" cx="38" cy="38" r="34"/><circle class="obs-arc-fill" cx="38" cy="38" r="34" transform="rotate(-90 38 38)"/></svg>';
+  function setRing(ring,value){
+    const data=ringProgress(value);
+    const key=data.dash+'|'+data.opacity;
+    if(ring._mecayRingKey===key)return;
+    ring._mecayRingKey=key;
+    ring.style.setProperty('--ring-filled',data.dash);
+    ring.style.setProperty('--ring-opacity',data.opacity);
+  }
   function splitDuration(seconds){return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]}
   function order(timers){return [...timers].sort((a,b)=>a.created_at.localeCompare(b.created_at)||a.id.localeCompare(b.id))}
   function level(s){return s.status==='finished'?'done':s.status==='running'&&s.left<=10000?'urgent':s.status==='running'&&s.left<=30000?'warn':s.status==='paused'?'paused':'normal'}
@@ -45,7 +80,12 @@
     const r={...row};
     const current=stateOf(r,now);
     if(action==='restart'){
-      r.state='running';r.cycle_seconds=r.duration_seconds;r.end_at=new Date(now+r.duration_seconds*1000).toISOString();r.paused_ms=null;
+      if(r.timer_mode==='clock'){
+        const target=exactDuration(p.targetAt,now);
+        normalizeOffsets(r.notify_offsets||[],target.duration);
+        r.duration_seconds=target.duration;r.cycle_seconds=target.duration;r.end_at=new Date(target.end).toISOString();
+      }else{r.cycle_seconds=r.duration_seconds;r.end_at=new Date(now+r.duration_seconds*1000).toISOString();}
+      r.state='running';r.paused_ms=null;
     }else if(action==='pause'){
       if(current.status!=='running')throw Error('Sayaç çalışmıyor.');
       r.state='paused';r.paused_ms=Math.ceil(current.left);r.end_at=null;
@@ -63,12 +103,15 @@
       if(!p.previous||p.previous.version+1!==r.version||p.expires<now)throw Error('Geri alma süresi doldu veya sayaç değişti.');
       r.end_at=p.previous.end_at;r.paused_ms=p.previous.paused_ms;
     }else if(action==='edit'){
-      r.name=p.name;r.duration_seconds=p.duration;r.broadcast=p.broadcast;if(p.notifyStart!==undefined)r.notify_start=p.notifyStart;if(p.notifyOffsets!==undefined)r.notify_offsets=normalizeOffsets(p.notifyOffsets,p.duration);
+      r.name=p.name;r.timer_mode=p.mode||r.timer_mode||'duration';
+      if(r.timer_mode!=='clock')r.duration_seconds=p.duration;
+      r.broadcast=p.broadcast;if(p.notifyStart!==undefined)r.notify_start=p.notifyStart;
+      if(p.notifyOffsets!==undefined)r.notify_offsets=normalizeOffsets(p.notifyOffsets,r.timer_mode==='clock'&&r.state==='idle'?86400:r.duration_seconds);
       if(r.state==='idle')r.cycle_seconds=p.duration;
     }else if(action==='broadcast')r.broadcast=p.broadcast;
     else throw Error('Geçersiz işlem.');
     r.updated_at=new Date(now).toISOString();r.version=(r.version||0)+1;
     return r;
   }
-  return {GRACE,DELTAS,adjustRemaining,normalizeOffsets,milestoneLabel,stateOf,format,parseDuration,splitDuration,order,level,applyAction};
+  return {GRACE,DELTAS,turkeyDate,clockTarget,exactDuration,ringProgress,RING_SVG,setRing,adjustRemaining,normalizeOffsets,milestoneLabel,stateOf,format,parseDuration,splitDuration,order,level,applyAction};
 });

@@ -3,6 +3,7 @@
 const C=window.TimerCore, cfg=window.MECAY_TIMER_CONFIG||{}, $=id=>document.getElementById(id);
 const overlay=document.body.dataset.overlay==='true';
 const demo=new URLSearchParams(location.search).get('demo')==='1';
+if(overlay)document.body.dataset.layout=new URLSearchParams(location.search).get('layout')==='vertical'?'vertical':'horizontal';
 const icons={
   bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -27,7 +28,7 @@ const icon=name=>'<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"
 document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon).replace(/^<span[^>]*>|<\/span>$/g,''));
 let rows=[],client=null,admin=false,sessionPresent=false,initial=false,online=false,realtime=false,inFlight=null,again=false,clock=null,lastSuccess=0,toastId,editing=null,deleting=null;
 const busy=new Set(),lastRendered=new Map(),undoMap=new Map();
-let adjustment=null,notificationOffsets=[];
+let adjustment=null,notificationOffsets=[],clockRestartRow=null;
 let lastLayout='';
 const demoKey='mecay-timer-demo-v1';
 const statuses={running:'CANLI',paused:'DURAKLATILDI',finished:'HAZIR',expired:'BİTTİ',idle:'BEKLEMEDE'};
@@ -79,7 +80,7 @@ function setAdmin(value){
   $('list-title').textContent=admin?'Tüm sayaçlar':'Aktif sayaçlar';
   if(changed){
     lastLayout='';
-    if(!admin){for(const id of ['timer-dialog','delete-dialog','adjust-dialog'])if($(id).open)$(id).close()}
+    if(!admin){for(const id of ['timer-dialog','delete-dialog','adjust-dialog','clock-restart-dialog'])if($(id).open)$(id).close()}
   }
 }
 function getDemoRows(){
@@ -89,7 +90,7 @@ function getDemoRows(){
   const r=[['Sayaç 1',300,222],['Sayaç 2',300,98]].map(([name,d,l],i)=>({
     id:crypto.randomUUID(),name,duration_seconds:d,cycle_seconds:d,state:'running',
     end_at:new Date(t+l*1000).toISOString(),paused_ms:null,broadcast:true,
-    created_at:new Date(t+i).toISOString(),updated_at:new Date(t).toISOString(),version:1,notify_start:false,notify_offsets:[15,0]
+    created_at:new Date(t+i).toISOString(),updated_at:new Date(t).toISOString(),version:1,notify_start:false,notify_offsets:[]
   }));
   localStorage.setItem(demoKey,JSON.stringify(r));return r;
 }
@@ -126,6 +127,8 @@ function render(){
   }
   for(const o of items)updateCard(lastRendered.get(o.row.id),o.state);
   if(!overlay&&$('adjust-dialog').open)refreshAdjustPreview();
+  if(!overlay&&$('timer-dialog').open&&$('timer-mode').value==='clock'&&!editing)refreshClockPreview('target-date','target-time','target-preview');
+  if(!overlay&&$('clock-restart-dialog').open)refreshClockPreview('restart-date','restart-time','restart-preview');
   for(const [id,u] of undoMap)if(u.expires<=now())undoMap.delete(id);
 }
 function makeEl(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
@@ -139,7 +142,7 @@ function makeBtn(label,ic,cls,onClick,title){
 function makeOverlayCard(row,s){
   const el=makeEl('article','timer-card obs-card');el.dataset.id=row.id;
   const dial=makeEl('div','obs-dial'),ring=makeEl('div','obs-ring'),inner=makeEl('div','obs-ring-inner');
-  inner.innerHTML=icon('timer');ring.append(inner);dial.append(ring);
+  inner.innerHTML=icon('timer');ring.innerHTML=C.RING_SVG;ring.append(inner);dial.append(ring);
   const content=makeEl('div','obs-content'),top=makeEl('div','obs-top');
   const name=makeEl('h3','timer-name',row.name),pill=makeEl('span','obs-state',statuses[s.status]);top.append(name,pill);
   const time=makeEl('div','timer-time',C.format(s.left));time.setAttribute('aria-label','Kalan süre');
@@ -158,7 +161,7 @@ function makeCard(row,s,index){
   if(!overlay){
     const meta=makeEl('div','timer-meta');
     const base=row.state==='idle'?row.duration_seconds:row.cycle_seconds;
-    meta.append(makeEl('span','', 'Tur süresi: '+C.format(base*1000)),makeEl('span','',s.status==='finished'?'15 sn boyunca görünür':s.status==='expired'?'Tur tamamlandı':s.status==='idle'?'Başlatılmaya hazır':'Kalan süre'));
+    meta.append(makeEl('span','',row.timer_mode==='clock'?(row.end_at?'Bitiş (TSİ): '+new Date(row.end_at).toLocaleTimeString('tr-TR',{timeZone:'Europe/Istanbul',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'Saate göre'):'Tur süresi: '+C.format(base*1000)),makeEl('span','',s.status==='finished'?'15 sn boyunca görünür':s.status==='expired'?'Tur tamamlandı':s.status==='idle'?'Başlatılmaya hazır':'Kalan süre'));
     el.append(meta);
     const labels=[];
     if(row.notify_start)labels.push('Başlangıç');
@@ -171,7 +174,7 @@ function makeCard(row,s,index){
   }
   if(admin&&!overlay){
     const actions=makeEl('div','card-actions');
-    const primary=makeBtn(s.status==='idle'?'Başlat':'Tekrar başlat',s.status==='idle'?'play':'restart','gold primary-action',()=>mutate('restart',row));
+    const primary=makeBtn(s.status==='idle'?'Başlat':'Tekrar başlat',s.status==='idle'?'play':'restart','gold primary-action',()=>startTimer(row));
     actions.append(primary);
     if(s.status==='running')actions.append(makeBtn('','pause','outline icon-btn',()=>mutate('pause',row),'Duraklat'));
     else if(s.status==='paused')actions.append(makeBtn('','play','outline icon-btn',()=>mutate('resume',row),'Devam et'));
@@ -209,7 +212,7 @@ function updateCard(node,s){
   if(node.time.textContent!==val)node.time.textContent=val;
   node.time.classList.toggle('long',val.length>5);
   if(node.bar)node.bar.style.width=(s.progress*100).toFixed(2)+'%';
-  if(node.ring)node.ring.style.setProperty('--progress',(s.progress*360).toFixed(1)+'deg');
+  if(node.ring)C.setRing(node.ring,s.progress);
   node.el.className='timer-card '+(overlay?'obs-card ':'')+C.level(s)+' '+s.status;
   if(node.pill)node.pill.textContent=statuses[s.status];
 }
@@ -299,8 +302,8 @@ async function mutate(action,row,params={},errorTarget=null){
     if(demo){
       let curr=getDemoRows(),r=curr.find(x=>x.id===row?.id),n=Date.now();
       if(action==='create'){
-        const d=params.duration;let newRow={id:crypto.randomUUID(),name:params.name,duration_seconds:d,cycle_seconds:d,state:'idle',end_at:null,paused_ms:null,broadcast:params.broadcast,created_at:new Date(n).toISOString(),updated_at:new Date(n).toISOString(),version:1,notify_start:!!params.notifyStart,notify_offsets:params.notifyOffsets||[0]};
-        if(params.start)newRow=C.applyAction(newRow,'restart',n);
+        const d=params.mode==='clock'?C.exactDuration(params.targetAt,n).duration:params.duration;let newRow={id:crypto.randomUUID(),name:params.name,timer_mode:params.mode||'duration',duration_seconds:d,cycle_seconds:d,state:'idle',end_at:null,paused_ms:null,broadcast:params.broadcast,created_at:new Date(n).toISOString(),updated_at:new Date(n).toISOString(),version:1,notify_start:!!params.notifyStart,notify_offsets:params.notifyOffsets||[]};
+        if(params.start||params.mode==='clock')newRow=C.applyAction(newRow,'restart',n,params);
         curr.push(newRow);
       }else{
         if(!r||r.version!==row.version)throw Error('Sayaç değişti. Tekrar deneyin.');
@@ -313,11 +316,11 @@ async function mutate(action,row,params={},errorTarget=null){
       }
       localStorage.setItem(demoKey,JSON.stringify(curr));pullDemo();
     }else{
-      const result=await client.rpc('lt_timer_action',{
+      const result=await client.rpc('lt_timer_action_v14',{
         p_action:action,p_id:row?.id||null,p_version:row?.version||null,
-        p_name:params.name??null,p_duration:params.duration??null,p_broadcast:params.broadcast??null,p_start:params.start??false,p_delta:params.delta??null,p_notify_start:params.notifyStart??null,p_notify_offsets:params.notifyOffsets??null
+        p_name:params.name??null,p_duration:params.duration??null,p_broadcast:params.broadcast??null,p_start:params.start??false,p_delta:params.delta??null,p_notify_start:params.notifyStart??null,p_notify_offsets:params.notifyOffsets??null,p_mode:params.mode??null,p_target_at:params.targetAt??null
       });
-      if(result.error)throw Error(result.error.message);
+      if(result.error)throw Error(result.error.code==='PGRST202'?'v1.4 Supabase güncellemesi eksik. SQL dosyasını çalıştır.':result.error.message);
       const ok=await pull();
       if(!ok)toast('İşlem kaydedildi; sunucu yenilemesi bekleniyor.');
     }
@@ -364,14 +367,42 @@ function changeOffset(n,toggle=false){
   notificationOffsets.push(n);renderOffsets();
 }
 function fillDuration(s){const [h,m,sec]=C.splitDuration(s);$('hours').value=h;$('minutes').value=m;$('seconds').value=sec}
+function refreshClockPreview(dateId,timeId,previewId){
+  const target=$(previewId);
+  if(!$(dateId).value||!$(timeId).value){target.textContent='Bitiş tarihi ve saatini seç.';return}
+  try{const result=C.clockTarget($(dateId).value,$(timeId).value,now());target.textContent='Kalan süre: '+C.format(result.remaining)+' · '+$(dateId).value+' '+$(timeId).value+' TSİ';}
+  catch(e){target.textContent=e.message;}
+}
+function syncTimerMode(){
+  const isClock=$('timer-mode').value==='clock',newClock=isClock&&!editing;
+  $('duration-fields').hidden=isClock;$('duration-presets').hidden=isClock;
+  for(const id of ['hours','minutes','seconds'])$(id).disabled=isClock;
+  $('clock-fields').hidden=!newClock;$('clock-edit-hint').hidden=!isClock||!editing;
+  for(const id of ['target-date','target-time']){$(id).disabled=!newClock;$(id).required=newClock;}
+  $('start-panel').hidden=!!editing||isClock;
+  if(isClock)$('start-now').checked=true;
+  $('timer-submit').textContent=editing?'Kaydet':$('start-now').checked?'Oluştur ve başlat':'Sayaç oluştur';
+  if(newClock)refreshClockPreview('target-date','target-time','target-preview');
+}
+function startTimer(row){
+  if(!admin||busy.has(row.id))return;
+  if(row.timer_mode!=='clock'){mutate('restart',row);return;}
+  clockRestartRow=row;
+  $('clock-restart-name').textContent=row.name;
+  $('restart-date').value=C.turkeyDate(now());$('restart-time').value='';
+  $('clock-restart-error').hidden=true;$('clock-restart-submit').disabled=false;
+  refreshClockPreview('restart-date','restart-time','restart-preview');
+  $('clock-restart-dialog').showModal();$('restart-time').focus();
+}
 function openTimer(row=null){
   if(!admin)return;
   editing=row;$('timer-dialog-title').textContent=row?'Sayacı düzenle':'Yeni sayaç';
   $('timer-name').value=row?.name||'';fillDuration(row?.duration_seconds||300);
-  $('timer-broadcast').checked=row?.broadcast||false;$('start-now').checked=true;
-  const offs=row?.notify_offsets??[0];notificationOffsets=offs.filter(n=>n>0);
+  $('timer-mode').value=row?.timer_mode==='clock'?'clock':'duration';$('target-date').value=C.turkeyDate(now());$('target-time').value='';
+  $('timer-broadcast').checked=row?.broadcast??true;$('start-now').checked=true;
+  const offs=row?.notify_offsets??[];notificationOffsets=offs.filter(n=>n>0);
   $('notify-start').checked=!!row?.notify_start;$('notify-end').checked=offs.includes(0);$('offset-error').hidden=true;renderOffsets();
-  $('start-panel').hidden=!!row;$('edit-hint').hidden=!row;
+  $('edit-hint').hidden=!row;syncTimerMode();
   $('timer-error').hidden=true;$('timer-submit').textContent=row?'Kaydet':'Oluştur ve başlat';
   $('timer-dialog').showModal();$('timer-name').focus();
 }
@@ -392,8 +423,11 @@ function bindUi(){
     const msg='Mecay Timer ⏱️\nCanlı sayaçları takip et. Herkes için aynı süre, tek bağlantı.\n'+shareUrl();
     window.open('https://wa.me/?text='+encodeURIComponent(msg),'_blank','noopener,noreferrer');
   });
-  $('copy-obs').addEventListener('click',()=>copy(getUrl('overlay.html')));
-  $('open-obs').href=getUrl('overlay.html');
+  const obsUrl=layout=>{const u=new URL(getUrl('overlay.html'));u.searchParams.set('layout',layout);return u.href};
+  $('copy-obs').addEventListener('click',()=>copy(obsUrl('horizontal')));
+  $('open-obs').href=obsUrl('horizontal');
+  $('copy-obs-vertical').addEventListener('click',()=>copy(obsUrl('vertical')));
+  $('open-obs-vertical').href=obsUrl('vertical');
   $('new-timer').onclick=()=>openTimer();$('empty-create').onclick=()=>openTimer();
   $('login').onclick=()=>{if(demo){setAdmin(true);render();return}$('login-error').hidden=true;$('login-dialog').showModal()};
   $('logout').onclick=async()=>{
@@ -430,16 +464,39 @@ function bindUi(){
     if(ok&&$('adjust-dialog').open)$('adjust-dialog').close();else if(!ok){btn.disabled=false;refreshAdjustPreview()}
   });
   for(const b of document.querySelectorAll('[data-preset]'))b.addEventListener('click',()=>fillDuration(Number(b.dataset.preset)));
-  $('start-now').onchange=()=>$('timer-submit').textContent=$('start-now').checked?'Oluştur ve başlat':'Sayaç oluştur';
+  $('start-now').onchange=syncTimerMode;
+  $('timer-mode').addEventListener('change',syncTimerMode);
+  for(const id of ['target-date','target-time'])$(id).addEventListener('input',()=>refreshClockPreview('target-date','target-time','target-preview'));
+  for(const id of ['restart-date','restart-time'])$(id).addEventListener('input',()=>refreshClockPreview('restart-date','restart-time','restart-preview'));
+  $('clock-restart-form').addEventListener('submit',async e=>{
+    e.preventDefault();const btn=$('clock-restart-submit'),err=$('clock-restart-error');
+    if(!clockRestartRow||btn.disabled)return;
+    let target;
+    try{
+      target=C.clockTarget($('restart-date').value,$('restart-time').value,now());
+      if((clockRestartRow.notify_offsets||[]).some(n=>n>target.duration))throw Error('Bazı bildirim süreleri yeni geri sayımdan uzun. Önce Düzenle bölümünden bu bildirimleri kaldır.');
+    }catch(e){err.textContent=e.message;err.hidden=false;return;}
+    btn.disabled=true;err.hidden=true;
+    const ok=await mutate('restart',clockRestartRow,{targetAt:target.iso},err);
+    btn.disabled=false;if(ok&&$('clock-restart-dialog').open)$('clock-restart-dialog').close();
+  });
   $('timer-form').addEventListener('submit',async e=>{
     e.preventDefault();const err=$('timer-error'),btn=$('timer-submit');
-    const duration=C.parseDuration($('hours').value,$('minutes').value,$('seconds').value),name=$('timer-name').value.trim();
-    if(!name||!duration){err.hidden=false;err.textContent='İsim ve 1 saniye–24 saat arasında geçerli bir süre gir.';return}
-    let notifyOffsets;
-    try{notifyOffsets=C.normalizeOffsets([...notificationOffsets,...($('notify-end').checked?[0]:[])],duration)}
-    catch(e){err.textContent=e.message;err.hidden=false;return}
+    if(btn.disabled)return;
+    const name=$('timer-name').value.trim(),mode=$('timer-mode').value==='clock'?'clock':'duration';
+    let duration,targetAt=null,notifyOffsets;
+    try{
+      if(!name)throw Error('Sayaç adı gir.');
+      if(mode==='clock'){
+        if(editing)duration=editing.duration_seconds;
+        else{const target=C.clockTarget($('target-date').value,$('target-time').value,now());duration=target.duration;targetAt=target.iso;}
+      }else duration=C.parseDuration($('hours').value,$('minutes').value,$('seconds').value);
+      if(!duration)throw Error('1 saniye–24 saat arasında geçerli bir süre gir.');
+      const maxOffset=mode==='clock'&&editing?.state==='idle'?86400:duration;
+      notifyOffsets=C.normalizeOffsets([...notificationOffsets,...($('notify-end').checked?[0]:[])],maxOffset);
+    }catch(e){err.textContent=e.message;err.hidden=false;return}
     btn.disabled=true;err.hidden=true;
-    const ok=await mutate(editing?'edit':'create',editing,{name,duration,broadcast:$('timer-broadcast').checked,start:$('start-now').checked,notifyStart:$('notify-start').checked,notifyOffsets},err);
+    const ok=await mutate(editing?'edit':'create',editing,{name,duration,mode,targetAt,broadcast:$('timer-broadcast').checked,start:mode==='clock'||$('start-now').checked,notifyStart:$('notify-start').checked,notifyOffsets},err);
     btn.disabled=false;if(ok&&$('timer-dialog').open)$('timer-dialog').close();
   });
   $('delete-form').addEventListener('submit',async e=>{
@@ -454,7 +511,7 @@ function bindUi(){
       const s=C.stateOf(r,now());
       if(s.status==='running'){e.preventDefault();mutate('pause',r)}
       else if(s.status==='paused'){e.preventDefault();mutate('resume',r)}
-    }else{e.preventDefault();mutate('restart',r)}
+    }else{e.preventDefault();startTimer(r)}
   });
 }
 if(!overlay)bindUi();

@@ -1,0 +1,26 @@
+/* All additions scoped to the new module; no overrides of existing admin/OBS UI. */
+.mecay-desktop-entry{display:flex;align-items:center;gap:13px;margin-top:15px;flex-wrap:wrap}
+.mecay-desktop-open{border-color:#987743!important;color:var(--gold-hi)!important;background:#211d18!important}
+.mecay-desktop-help{color:var(--muted);font-size:12px;text-decoration:underline;text-underline-offset:3px}
+.mecay-desktop-help:hover{color:var(--gold-hi)}
+@media(max-width:760px){.mecay-desktop-entry{display:none!important}}
+.desktop-guide{max-width:860px;margin:0 auto;padding:40px 0 55px}
+.desktop-guide h1{font-size:clamp(32px,5vw,48px);margin:12px 0;letter-spacing:-1.6px}
+.desktop-guide h2{font-size:19px;letter-spacing:-.4px;margin:0 0 12px}
+.desktop-guide p,.desktop-guide li{line-height:1.65;color:var(--muted);font-size:14px}
+.desktop-guide .desktop-panel{background:#1a1a1f;border:1px solid #343036;border-radius:18px;padding:23px;margin-top:16px}
+.desktop-guide .desktop-actions{display:flex;flex-wrap:wrap;gap:9px;margin:18px 0 6px}
+.desktop-guide .desktop-panel ol{padding-left:21px;margin-bottom:0}
+.desktop-guide kbd{border:1px solid #53505a;border-radius:5px;padding:3px 6px;font:inherit;color:#f0d8ae;background:#29262a}
+.desktop-guide .desktop-preview{background:radial-gradient(ellipse at 55% 10%,#373025,#15151a 65%);border:1px solid #413a34;border-radius:14px;overflow:hidden;margin-top:15px}
+.desktop-guide .desktop-preview iframe{width:100%;height:246px;border:0;display:block}
+.desktop-guide .desktop-detail{font-size:12px;line-height:1.5}
+.game-overlay-page,.game-overlay-page body{background:transparent!important}
+.game-overlay-page .game-status{margin:8px auto;color:#ffe0a0;font-size:12px;text-align:center;padding:6px 10px;width:max-content;max-width:100%;background:#1d1b20e0;border-radius:8px}
+.game-overlay-page .overlay-grid .obs-card{flex-basis:350px}
+.game-overlay-page.mini,.game-overlay-page.mini body{background:#111114!important}
+.game-overlay-page.mini .overlay-grid{padding:6px;gap:8px}
+.game-overlay-page.mini #game-timers{justify-content:center}
+.game-overlay-page.mini .game-status{max-width:calc(100% - 16px)}
+.game-overlay-page.mini,.game-overlay-page.mini body{overflow:auto}
+.desktop-guide .desktop-preview iframe{vertical-align:middle}
