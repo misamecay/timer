@@ -150,7 +150,7 @@ function render(){
   }
   for(const [members] of groupList)for(const o of members){
     const node=lastRendered.get(o.row.id);
-    updateCard(node,o.state);
+    updateCard(node,o.state,o.row);
     if(node?.waiting){
       const until=C.format(o.state.left-C.displayLead(o.row)*1000);
       node.waiting.textContent=o.state.status==='paused'?'Duraklatıldı · gösterim bekleniyor':until+' sonra listede';
@@ -177,7 +177,6 @@ function makeOverlayCard(row,s){
   const name=makeEl('h3','timer-name',row.name),pill=makeEl('span','obs-state',statuses[s.status]);top.append(name,pill);
   const time=makeEl('div','timer-time',C.format(s.left));time.setAttribute('aria-label','Kalan süre');
   content.append(top,time);el.append(dial,content);
-  C.applyLook(el,row);
   return {el,time,ring,pill};
 }
 function makeCard(row,s,index){
@@ -189,7 +188,6 @@ function makeCard(row,s,index){
   const time=makeEl('div','timer-time',C.format(s.left));time.setAttribute('aria-label','Kalan süre');
   const track=makeEl('div','progress-track'),bar=makeEl('div','progress-bar');track.append(bar);track.setAttribute('aria-hidden','true');
   el.append(top,time,track);
-  C.applyLook(el,row);
   const waiting=admin&&C.upcoming(row,s)?makeEl('p','display-waiting'):null;
   if(waiting)el.append(waiting);
   if(!overlay){
@@ -240,14 +238,16 @@ function makeCard(row,s,index){
   }
   return {el,time,bar,pill,waiting};
 }
-function updateCard(node,s){
+function updateCard(node,s,row){
   if(!node)return;
   const val=C.format(s.left);
   if(node.time.textContent!==val)node.time.textContent=val;
   node.time.classList.toggle('long',val.length>5);
   if(node.bar)node.bar.style.width=(s.progress*100).toFixed(2)+'%';
   if(node.ring)C.setRing(node.ring,s.progress);
-  node.el.className='timer-card '+(node.ring?'obs-card ':'')+C.level(s)+' '+s.status;
+  const level=C.level(s);
+  node.el.className='timer-card '+(node.ring?'obs-card ':'')+level+' '+s.status;
+  C.applyLook(node.el,row,level);
   if(node.pill)node.pill.textContent=statuses[s.status];
 }
 async function loadSdk(){
@@ -488,7 +488,7 @@ function previewLook(){
   const state={left:754000,status:'running',progress:.62};
   host.className='look-preview'+(obs?' overlay-grid':'');
   if(obs){
-    const node=makeOverlayCard(row,state);updateCard(node,state);host.replaceChildren(node.el);
+    const node=makeOverlayCard(row,state);updateCard(node,state,row);host.replaceChildren(node.el);
   }else{
     const el=makeEl('article','timer-card');C.applyLook(el,row);
     const header=makeEl('div','timer-top'),mark=makeEl('span','mark');

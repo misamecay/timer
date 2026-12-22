@@ -75,10 +75,13 @@
   }
   const cleanColor=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)?value.toLowerCase():null;
   const cleanFrame=value=>['standard','bold','double','glow'].includes(value)?value:'standard';
-  function applyLook(element,row){
-    const text=cleanColor(row.text_color)||'';
-    const line=cleanColor(row.frame_color)||'';
-    const frame=cleanFrame(row.frame_style);
+  function applyLook(element,row,level){
+    // The last-ten-seconds and finished states use the built-in alert theme.
+    // Render-only override: preserve the user's saved colors and frame.
+    const alert=level==='urgent'||level==='done';
+    const text=alert?'':cleanColor(row.text_color)||'';
+    const line=alert?'':cleanColor(row.frame_color)||'';
+    const frame=alert?'standard':cleanFrame(row.frame_style);
     const signature=[text,line,frame].join('|');
     if(element._mecayLook===signature)return;
     element._mecayLook=signature;

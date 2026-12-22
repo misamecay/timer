@@ -27,10 +27,11 @@
       let n=nodes.get(row.id);if(!n){n=card(row);nodes.set(row.id,n);list.append(n.root);}
       const time=C.format(s.left);
       n.name.textContent=row.name;n.pill.textContent=s.status==='finished'?'HAZIR':s.status==='paused'?'DURAKLATILDI':'CANLI';
-      n.root.className='timer-card obs-card '+C.level(s)+' '+s.status;
+      const level=C.level(s);
+      n.root.className='timer-card obs-card '+level+' '+s.status;
       n.time.textContent=time;n.time.className='timer-time'+(time.length>5?' long':'');
       C.setRing(n.ring,s.progress);
-      C.applyLook(n.root,row);
+      C.applyLook(n.root,row,level);
     }
     // Reorder only if the order changed; never recreate cards on every tick.
     const desired=visible.map(x=>nodes.get(x.row.id).root);

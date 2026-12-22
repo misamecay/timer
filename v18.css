@@ -1,14 +1,26 @@
-/* Red is an alert state, independent of the saved appearance. */
-body .timer-card.urgent {
-  --custom-text:#ff9aa6!important;
-  --custom-frame:#f05b70!important;
-  --obs-accent:#f05b70!important;
-  border-color:#f05b70!important;
+/* All display surfaces use the built-in alert palette for urgent and finished cards. */
+body .timer-card[data-frame]:is(.urgent,.done) {
+  --obs-accent:#f05b70;
+  --obs-bright:#ff9aa6;
+  --obs-shade:#a03a45;
+  border-color:#f05b70;
 }
-body .timer-card.urgent .timer-time,body .timer-card.urgent .timer-name,
-body .timer-card.urgent .mark,body .timer-card.urgent .state-pill{color:#ff9aa6!important}
-body .timer-card.urgent .progress-bar{background:linear-gradient(90deg,#d53550,#ff8190)}
-body .timer-card.urgent .obs-ring-inner{color:#ff9aa6;border-color:#f05b7070}
+body .timer-card[data-frame]:is(.urgent,.done)::before {
+  background:linear-gradient(90deg,transparent,#ff8190,transparent);
+}
+body .timer-card[data-frame]:is(.urgent,.done) .timer-time,
+body .timer-card[data-frame]:is(.urgent,.done) .timer-name,
+body .timer-card[data-frame]:is(.urgent,.done) .mark { color:#ff9aa6; }
+body .timer-card[data-frame]:is(.urgent,.done) .timer-meta,
+body .timer-card[data-frame]:is(.urgent,.done) .timer-notifications { color:#efadb6; }
+body .timer-card[data-frame]:is(.urgent,.done) .progress-bar { background:linear-gradient(90deg,#d53550,#ff8190); }
+body .timer-card[data-frame]:is(.urgent,.done) .mark,
+body .timer-card[data-frame]:is(.urgent,.done) .obs-ring-inner {
+  background:#3d1b27;
+  border-color:#e95568;
+  color:#ff9aa6;
+}
+body .timer-card[data-frame]:is(.urgent,.done) .obs-arc-track { stroke:#633947; }
 .account-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 16px}
 .account-nav .btn{min-height:40px;font-size:13px}
 .member-list{display:grid;gap:8px;max-height:42vh;overflow:auto}
@@ -29,6 +41,4 @@ body .timer-card.urgent .obs-ring-inner{color:#ff9aa6;border-color:#f05b7070}
 .dialog-footer{padding:10px 20px 16px;background:#1c1c21;border-top:1px solid #3a3840}
 .dialog-footer .form-error{margin:0 0 8px}
 
-body .timer-card.urgent .mark{background:#3d1b27;border-color:#e95568}
-body .timer-card.urgent::before{background:linear-gradient(90deg,transparent,#ff8190,transparent)}
 .account-nav .btn[aria-pressed="true"]{border-color:#e7b75f;color:var(--gold-hi);background:#322818}
