@@ -17,6 +17,57 @@
     const left=Math.max(0,end-now);
     return {status:left>0?'running':now<end+GRACE?'finished':'expired',left,visible:now<end+GRACE,progress:Math.min(1,left/total)};
   }
+  function displayLead(row){
+    const seconds=Number(row.display_lead_seconds);
+    return Number.isInteger(seconds)&&seconds>=1&&seconds<=86400?seconds:null;
+  }
+  function upcoming(row,state){
+    const lead=displayLead(row);
+    return state.visible&&lead!==null&&state.left>lead*1000;
+  }
+  function listOrder(raw){
+    return {
+      mode:raw?.mode==='manual'?'manual':'auto',
+      ids:Array.isArray(raw?.ids)?[...new Set(raw.ids.filter(id=>typeof id==='string'))]:[],
+      revision:Number.isSafeInteger(raw?.revision)&&raw.revision>=0?raw.revision:0
+    };
+  }
+  function visibleSince(row,state){
+    const created=Date.parse(row.created_at)||0;
+    const started=Date.parse(row.started_at)||created;
+    const lead=displayLead(row);
+    if(lead===null)return started;
+    const end=state.status==='paused'?started+(row.cycle_seconds||row.duration_seconds)*1000:Date.parse(row.end_at);
+    return Number.isFinite(end)?Math.max(started,end-lead*1000):started;
+  }
+  function sortEntries(entries,ordering){
+    const ranks=new Map(ordering.ids.map((id,index)=>[id,index]));
+    return [...entries].sort((a,b)=>{
+      if(ordering.mode==='manual'){
+        return (ranks.get(a.row.id)??Infinity)-(ranks.get(b.row.id)??Infinity)||visibleSince(a.row,a.state)-visibleSince(b.row,b.state)||a.index-b.index;
+      }
+      return a.state.left-b.state.left||a.index-b.index;
+    });
+  }
+  function displayEntries(rows,now,ordering){
+    const entries=rows.map((row,index)=>({row,index,state:stateOf(row,now)}));
+    return sortEntries(entries.filter(o=>o.state.visible&&!upcoming(o.row,o.state)),ordering);
+  }
+  const cleanColor=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)?value.toLowerCase():null;
+  const cleanFrame=value=>['standard','bold','double','glow'].includes(value)?value:'standard';
+  function applyLook(element,row){
+    const text=cleanColor(row.text_color)||'';
+    const line=cleanColor(row.frame_color)||'';
+    const frame=cleanFrame(row.frame_style);
+    const signature=[text,line,frame].join('|');
+    if(element._mecayLook===signature)return;
+    element._mecayLook=signature;
+    element.setAttribute('data-frame',frame);
+    element.setAttribute('data-custom-text',text?'yes':'no');
+    element.setAttribute('data-custom-frame',line?'yes':'no');
+    element.style.setProperty('--custom-text',text);
+    element.style.setProperty('--custom-frame',line);
+  }
   function format(ms){
     const n=Math.max(0,Math.ceil(ms/1000));
     const s=String(n%60).padStart(2,'0'),m=Math.floor(n/60)%60,h=Math.floor(n/3600);
@@ -105,6 +156,7 @@
     }else if(action==='edit'){
       r.name=p.name;r.timer_mode=p.mode||r.timer_mode||'duration';
       if(r.timer_mode!=='clock')r.duration_seconds=p.duration;
+      if(p.presentation)Object.assign(r,p.presentation);
       r.broadcast=p.broadcast;if(p.notifyStart!==undefined)r.notify_start=p.notifyStart;
       if(p.notifyOffsets!==undefined)r.notify_offsets=normalizeOffsets(p.notifyOffsets,r.timer_mode==='clock'&&r.state==='idle'?86400:r.duration_seconds);
       if(r.state==='idle')r.cycle_seconds=p.duration;
@@ -113,5 +165,5 @@
     r.updated_at=new Date(now).toISOString();r.version=(r.version||0)+1;
     return r;
   }
-  return {GRACE,DELTAS,turkeyDate,clockTarget,exactDuration,ringProgress,RING_SVG,setRing,adjustRemaining,normalizeOffsets,milestoneLabel,stateOf,format,parseDuration,splitDuration,order,level,applyAction};
+  return {GRACE,DELTAS,displayLead,upcoming,listOrder,sortEntries,displayEntries,cleanColor,cleanFrame,applyLook,turkeyDate,clockTarget,exactDuration,ringProgress,RING_SVG,setRing,adjustRemaining,normalizeOffsets,milestoneLabel,stateOf,format,parseDuration,splitDuration,order,level,applyAction};
 });

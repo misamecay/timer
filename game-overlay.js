@@ -6,7 +6,7 @@
   const query=new URLSearchParams(location.search);
   const demo=query.has('demo'), mini=query.has('mini');
   if(mini)document.documentElement.classList.add('mini');
-  let rows=[],clock=0,anchor=0,lastOk=-Infinity,busy=false,failed=false,next=0;
+  let rows=[],ordering=C.listOrder(),clock=0,anchor=0,lastOk=-Infinity,busy=false,failed=false,next=0;
   const nodes=new Map();
   const icon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="7.5"/><path d="M9 2h6M12 2v4M17.5 7.5l2-2M12 10v4l3 2"/></svg>';
   const el=(tag,cls,value)=>{let n=document.createElement(tag);n.className=cls;if(value!==undefined)n.textContent=value;return n;};
@@ -20,16 +20,17 @@
   function now(){return clock+performance.now()-anchor;}
   function render(){
     const fresh=performance.now()-lastOk<=45000;
-    const visible=fresh?rows.map(row=>({row,s:C.stateOf(row,now())})).filter(x=>x.s.visible):[];
+    const visible=fresh?C.displayEntries(rows,now(),ordering):[];
     const ids=new Set(visible.map(x=>x.row.id));
     for(const [id,n] of nodes){if(!ids.has(id)){n.root.remove();nodes.delete(id);}}
-    for(const {row,s} of visible){
+    for(const {row,state:s} of visible){
       let n=nodes.get(row.id);if(!n){n=card(row);nodes.set(row.id,n);list.append(n.root);}
       const time=C.format(s.left);
       n.name.textContent=row.name;n.pill.textContent=s.status==='finished'?'HAZIR':s.status==='paused'?'DURAKLATILDI':'CANLI';
       n.root.className='timer-card obs-card '+C.level(s)+' '+s.status;
       n.time.textContent=time;n.time.className='timer-time'+(time.length>5?' long':'');
       C.setRing(n.ring,s.progress);
+      C.applyLook(n.root,row);
     }
     // Reorder only if the order changed; never recreate cards on every tick.
     const desired=visible.map(x=>nodes.get(x.row.id).root);
@@ -41,6 +42,7 @@
     if(!data||!Array.isArray(data.timers)||!Number.isFinite(Number(data.server_ms)))throw Error('Geçersiz yanıt');
     rows=C.order(data.timers.filter(r=>r&&typeof r.id==='string'&&typeof r.name==='string'&&typeof r.created_at==='string'));
     if(!Number.isFinite(lastOk)||end-start<2500){clock=Number(data.server_ms)+(end-start)/2;anchor=end;}
+    ordering=C.listOrder(data.list_order);
     lastOk=end;failed=false;
   }
   async function poll(){
@@ -49,7 +51,7 @@
     try{
       if(demo){
         const parsed=JSON.parse(localStorage.getItem('mecay-timer-demo-v1')||'[]');
-        accepted({server_ms:Date.now(),timers:Array.isArray(parsed)?parsed:[]},started,performance.now());
+        accepted({server_ms:Date.now(),timers:Array.isArray(parsed)?parsed:[],list_order:JSON.parse(localStorage.getItem('mecay-timer-demo-order')||'null')},started,performance.now());
       }else{
         if(!config||!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(config.supabaseUrl))throw Error('Yapılandırma yok');
         const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),8000);

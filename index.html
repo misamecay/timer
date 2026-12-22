@@ -23,12 +23,14 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="v14.css">
   <link rel="stylesheet" href="desktop-launch.css">
-  <link rel="stylesheet" href="timer-type.css?v=1.6.1">
+  <link rel="stylesheet" href="timer-type.css?v=1.7.0">
+  <link rel="stylesheet" href="overlay-appearance.css?v=1.7.0">
+  <link rel="stylesheet" href="v17.css?v=1.7.0">
   <script defer src="config.js"></script>
-  <script defer src="timer-core.js?v=1.6.1"></script>
-  <script defer src="app.js?v=1.6.1"></script>
+  <script defer src="timer-core.js?v=1.7.0"></script>
+  <script defer src="app.js?v=1.7.0"></script>
   <script defer src="push.js"></script>
-  <script defer src="desktop-launch.js?v=1.6.1"></script>
+  <script defer src="desktop-launch.js?v=1.7.0"></script>
 </head>
 <body>
   <header class="topbar">
@@ -38,6 +40,7 @@
         <span>MECAY <b>TIMER</b><small>LIVE COUNTDOWN</small></span>
       </a>
       <div class="nav-right">
+        <a class="btn outline download-tab" href="desktop.html">İndir</a>
         <span class="connection" id="connection" role="status"><i></i><span id="connection-text">Bağlanıyor</span></span>
         <button class="btn ghost" id="share" title="WhatsApp ile paylaş"><span class="icon" data-icon="share"></span><span class="nav-label">Paylaş</span></button>
         <button class="btn ghost notification-button" id="notification-button" aria-label="Bildirim ayarları" title="Bildirim ayarları"><span class="icon" data-icon="bell"></span><span class="nav-label">Bildirim</span></button>
@@ -75,8 +78,16 @@
           <div class="obs-link-group"><span>DİKEY</span><button class="btn outline" id="copy-obs-vertical" type="button"><span class="icon" data-icon="copy"></span> Kopyala</button><a class="btn ghost" id="open-obs-vertical" target="_blank" rel="noopener"><span class="icon" data-icon="external"></span> Önizle</a></div>
         </div>
       </div>
-      <div class="section-heading"><h2 id="list-title">Aktif sayaçlar</h2><span id="timer-count" class="muted"></span></div>
+      <div class="section-heading"><h2 id="list-title">Aktif sayaçlar</h2><div class="list-actions"><span id="timer-count" class="muted"></span><button id="order-open" class="btn outline admin-only" type="button" hidden>Sıralama</button></div></div>
       <div id="timer-list" class="timer-grid" aria-live="off"></div>
+      <section id="upcoming-panel" class="list-section" hidden>
+        <div class="section-heading"><h2>Yaklaşanlar</h2><span id="upcoming-count" class="muted"></span></div>
+        <div id="upcoming-list" class="timer-grid"></div>
+      </section>
+      <section id="inactive-panel" class="list-section" hidden>
+        <div class="section-heading"><h2>Bekleyen ve tamamlanan</h2></div>
+        <div id="inactive-list" class="timer-grid"></div>
+      </section>
       <div id="empty" class="empty" hidden>
         <div class="empty-symbol"><span class="icon" data-icon="clock"></span></div>
         <h2 id="empty-title">Şu anda aktif sayaç yok.</h2>
@@ -85,7 +96,7 @@
       </div>
       <div class="shortcuts admin-only" hidden><span class="icon gold-text" data-icon="keyboard"></span><div><strong>Klavye kısayolları</strong><span><kbd>1</kbd>–<kbd>9</kbd> Başlat / yeniden başlat <span class="dot-sep">·</span> <kbd>Shift</kbd> + <kbd>1</kbd>–<kbd>9</kbd> Duraklat / devam et</span></div><label class="switch-label"><input id="shortcuts-enabled" type="checkbox" checked><span class="switch"></span> Açık</label></div>
     </section>
-    <footer class="footer"><div><img src="assets/icon.svg" width="25" height="25" alt=""> <strong>Mecay Timer</strong><span class="muted">v1.6.1</span></div><span>Tek zaman. Herkes için.</span></footer>
+    <footer class="footer"><div><img src="assets/icon.svg" width="25" height="25" alt=""> <strong>Mecay Timer</strong><span class="muted">v1.7.0</span></div><span>Tek zaman. Herkes için.</span></footer>
   </main>
   <dialog id="login-dialog">
     <form id="login-form">
@@ -94,6 +105,18 @@
       <label class="field">Şifre<input type="password" id="password" required autocomplete="current-password" placeholder="Şifren"></label>
       <p id="login-error" class="form-error" role="alert" hidden></p>
       <button id="login-submit" class="btn gold full" type="submit">Giriş yap</button>
+    </form>
+  </dialog>
+  <dialog id="order-dialog">
+    <form id="order-form">
+      <div class="dialog-head"><h2>Sayaç sıralaması</h2><button type="button" class="btn icon-btn" data-close="order-dialog" aria-label="Kapat"><span class="icon" data-icon="close"></span></button></div>
+      <label class="field">Sıralama<select id="order-mode"><option value="auto">En az kalan süre</option><option value="manual">Elle sırala</option></select></label>
+      <div id="order-manual" hidden>
+        <p class="muted">Kartları sürükle veya ok tuşlarını kullan. Yeni sayaçlar görünür olduğunda listenin sonuna eklenir.</p>
+        <ol id="order-items" class="order-items"></ol>
+      </div>
+      <p id="order-error" class="form-error" role="alert" hidden></p>
+      <button id="order-submit" class="btn gold full" type="submit">Sırayı kaydet</button>
     </form>
   </dialog>
   <dialog id="timer-dialog">
@@ -114,6 +137,26 @@
       <p class="muted" id="clock-edit-hint" hidden>Saate göre sayaç her başlatıldığında yeni bitiş saati seçilir.</p>
       <div class="check-panel"><label class="switch-label"><input id="timer-broadcast" type="checkbox" checked><span class="switch"></span><span><strong>Yayına al</strong><small>OBS ekranında göster.</small></span></label></div>
       <div class="check-panel" id="start-panel"><label class="switch-label"><input id="start-now" type="checkbox" checked><span class="switch"></span><span><strong>Hemen başlat</strong><small>Kaydedildiğinde geri sayım başlasın.</small></span></label></div>
+      <fieldset class="notify-fieldset">
+        <legend>Gösterim ve görünüm</legend>
+        <label class="field">Listede görünsün<select id="display-mode"><option value="now">Hemen göster</option><option value="late">Son süre kala göster</option></select></label>
+        <div id="display-delay" class="look-grid" hidden>
+          <label class="field">Dakika<input id="display-min" type="number" min="0" max="1440" step="1" inputmode="numeric" disabled></label>
+          <label class="field">Saniye<input id="display-sec" type="number" min="0" max="59" step="1" inputmode="numeric" disabled></label>
+        </div>
+        <div class="look-grid">
+          <label class="field">Renk paleti<select id="look-palette">
+            <option value="">Palet seç</option><option value="default">Varsayılan</option><option value="gold">Altın</option>
+            <option value="emerald">Zümrüt</option><option value="violet">Ametist</option><option value="ice">Buz mavisi</option><option value="ruby">Yakut</option>
+          </select></label>
+          <label class="field">Çerçeve<select id="frame-style"><option value="standard">İnce</option><option value="bold">Kalın</option><option value="double">Çift çizgi</option><option value="glow">Parıltı</option></select></label>
+          <label class="field">Yazı rengi<input id="text-color" type="color" value="#fcfaf5"></label>
+          <label class="field">Çerçeve rengi<input id="frame-color" type="color" value="#e7b75f"></label>
+        </div>
+        <button id="look-reset" type="button" class="btn ghost look-reset">Varsayılan renklere dön</button>
+        <label class="field">Önizleme<select id="preview-mode"><option value="mobile">Mobil</option><option value="obs">OBS</option></select></label>
+        <div id="look-preview" class="look-preview" aria-hidden="true"></div>
+      </fieldset>
       <fieldset class="notify-fieldset">
         <legend><span class="icon" data-icon="bell"></span> Bildirim zamanları</legend>
         <p>Bu sayaç için bildirim alacak cihazları değil, bildirimin gönderileceği anları seç.</p>

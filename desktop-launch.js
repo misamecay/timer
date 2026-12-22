@@ -13,13 +13,9 @@
     const primary=el('a','btn outline mecay-desktop-open','Oyun üstünde göster');
     primary.href=windows&&!isDemo?openUrl:'desktop.html'+(isDemo?'?demo=1':'');
     primary.title='Mecay Timer Desktop';
-    const setup=el('a','mecay-desktop-help','Kurulum / Ayarlar');
+    const setup=el('a','btn gold mecay-desktop-download',windows?'Windows için indir':'İndir');
     setup.href='desktop.html'+(isDemo?'?demo=1':'');
-    if(windows&&!isDemo){
-      const download=el('a','btn ghost mecay-desktop-download','Windows için indir');
-      download.href='desktop/Mecay_Timer_Setup_v1.6.1.exe';download.setAttribute('download','');
-      holder.append(primary,download,setup);
-    }else holder.append(primary,setup);target.append(holder);
+    holder.append(primary,setup);target.append(holder);
   }
   const launch=document.getElementById('desktop-native-launch');
   if(launch&&(!windows||isDemo)){launch.hidden=true;}

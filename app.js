@@ -31,6 +31,9 @@ const busy=new Set(),lastRendered=new Map(),undoMap=new Map();
 let adjustment=null,notificationOffsets=[],clockRestartRow=null;
 let lastLayout='';
 const demoKey='mecay-timer-demo-v1';
+const demoOrderKey='mecay-timer-demo-order';
+let ordering=C.listOrder(),orderDraft=[],orderRevision=0,draggedId=null;
+let customText=null,customFrame=null;
 const statuses={running:'CANLI',paused:'DURAKLATILDI',finished:'HAZIR',expired:'BİTTİ',idle:'BEKLEMEDE'};
 function now(){return clock?clock.server+(performance.now()-clock.local):Date.now()}
 function setClock(server,t0,t1){
@@ -77,10 +80,10 @@ function setAdmin(value){
   $('view-label').textContent=admin?'YÖNETİM PANELİ':'CANLI TAKİP';
   $('page-title').innerHTML=admin?'Sayaç yönetimi<span class="gold-text">.</span>':'Canlı sayaçlar<span class="gold-text">.</span>';
   $('page-description').textContent=admin?'Sayaçlarını başlat, yönet ve yayına al.':'Tüm sayaçlar tek bir ortak zamanla senkronize.';
-  $('list-title').textContent=admin?'Tüm sayaçlar':'Aktif sayaçlar';
+  $('list-title').textContent='Aktif sayaçlar';
   if(changed){
     lastLayout='';
-    if(!admin){for(const id of ['timer-dialog','delete-dialog','adjust-dialog','clock-restart-dialog'])if($(id).open)$(id).close()}
+    if(!admin){for(const id of ['timer-dialog','delete-dialog','adjust-dialog','clock-restart-dialog','order-dialog'])if($(id).open)$(id).close()}
   }
 }
 function getDemoRows(){
@@ -95,37 +98,58 @@ function getDemoRows(){
   localStorage.setItem(demoKey,JSON.stringify(r));return r;
 }
 function pullDemo(){
-  try{rows=C.order(getDemoRows());initial=true;lastSuccess=performance.now();clock=null;connection('demo','Yerel demo');errorBanner('')}
+  try{rows=C.order(getDemoRows());ordering=C.listOrder(JSON.parse(localStorage.getItem(demoOrderKey)||'null'));initial=true;lastSuccess=performance.now();clock=null;connection('demo','Yerel demo');errorBanner('')}
   catch(e){connection('offline','Demo depolaması kapalı');errorBanner('Demo yerel depolamaya erişemiyor. Tarayıcı izinlerini kontrol et.')}
   render();
 }
-function getRowsNow(){
+function getGroups(){
   const t=now();
-  const staleOverlay=overlay&&!demo&&performance.now()-lastSuccess>45000;
-  return rows.map((row,index)=>({row,index,state:C.stateOf(row,t)}))
-    .filter(o=>!staleOverlay&&(overlay?o.row.broadcast&&o.state.visible:admin||o.state.visible));
+  const entries=rows.map((row,index)=>({row,index,state:C.stateOf(row,t)}));
+  const stale=overlay&&!demo&&performance.now()-lastSuccess>45000;
+  const active=stale?[]:C.sortEntries(entries.filter(o=>o.state.visible&&!C.upcoming(o.row,o.state)&&(!overlay||o.row.broadcast)),ordering);
+  const upcoming=admin?C.sortEntries(entries.filter(o=>C.upcoming(o.row,o.state)),C.listOrder()):[];
+  const inactive=admin?entries.filter(o=>!o.state.visible):[];
+  return {active,upcoming,inactive};
 }
 function canUndo(row){const u=undoMap.get(row.id);return !!u&&u.version===row.version&&u.expires>now()}
 function render(){
   if(!initial)return;
-  const list=$('timer-list'), items=getRowsNow(), allNow=rows.map(r=>({r,s:C.stateOf(r,now())}));
-  const key=(admin?'admin':'view')+'|'+items.map(o=>o.row.id+':'+o.row.version+':'+o.state.status+':'+busy.has(o.row.id)+':'+canUndo(o.row)).join('|');
+  const groups=getGroups();
+  const groupList=overlay?[[groups.active,$('timer-list')]]:[
+    [groups.active,$('timer-list')],[groups.upcoming,$('upcoming-list')],[groups.inactive,$('inactive-list')]
+  ];
+  const key=(admin?'admin':'view')+'|'+groupList.map(([members])=>
+    members.map(o=>o.row.id+':'+o.row.version+':'+o.state.status+':'+busy.has(o.row.id)+':'+canUndo(o.row)).join(',')).join('|');
   if(key!==lastLayout){
-    lastLayout=key;lastRendered.clear();list.replaceChildren();
-    for(const o of items){
-      const node=makeCard(o.row,o.state,o.index);
-      list.append(node.el);lastRendered.set(o.row.id,node);
+    lastLayout=key;lastRendered.clear();
+    for(const [members,list] of groupList){
+      list.replaceChildren();
+      for(const o of members){
+        const node=makeCard(o.row,o.state,o.index);
+        list.append(node.el);lastRendered.set(o.row.id,node);
+      }
     }
   }
   if(!overlay){
-    $('active-count').textContent=allNow.filter(o=>o.s.status==='running'||o.s.status==='paused').length;
-    $('broadcast-count').textContent=allNow.filter(o=>o.r.broadcast&&o.s.visible).length;
-    $('timer-count').textContent=items.length+' sayaç';
-    $('empty').hidden=items.length!==0;
+    $('active-count').textContent=groups.active.filter(o=>o.state.status!=='finished').length;
+    $('broadcast-count').textContent=groups.active.filter(o=>o.row.broadcast).length;
+    $('timer-count').textContent=groups.active.length+' sayaç';
+    $('upcoming-panel').hidden=groups.upcoming.length===0;
+    $('upcoming-count').textContent=groups.upcoming.length+' sayaç';
+    $('inactive-panel').hidden=groups.inactive.length===0;
+    $('empty').hidden=groups.active.length+groups.upcoming.length+groups.inactive.length!==0;
     $('empty-title').textContent=admin?'Henüz sayaç oluşturulmadı.':'Şu anda aktif sayaç yok.';
-    $('empty-description').textContent=admin?'İlk sayacını oluşturarak geri sayımı başlat.':'Yeni bir sayaç başlatıldığında burada otomatik olarak görünecek.';
+    $('empty-description').textContent=admin?'İlk sayacını oluşturarak geri sayımı başlat.':'Yeni bir sayaç görünür olduğunda listeye otomatik eklenir.';
+    $('order-open').textContent=ordering.mode==='manual'?'Sıralama · Elle':'Sıralama · Süreye göre';
   }
-  for(const o of items)updateCard(lastRendered.get(o.row.id),o.state);
+  for(const [members] of groupList)for(const o of members){
+    const node=lastRendered.get(o.row.id);
+    updateCard(node,o.state);
+    if(node?.waiting){
+      const until=C.format(o.state.left-C.displayLead(o.row)*1000);
+      node.waiting.textContent=o.state.status==='paused'?'Duraklatıldı · gösterim bekleniyor':until+' sonra listede';
+    }
+  }
   if(!overlay&&$('adjust-dialog').open)refreshAdjustPreview();
   if(!overlay&&$('timer-dialog').open&&$('timer-mode').value==='clock'&&!editing)refreshClockPreview('target-date','target-time','target-preview');
   if(!overlay&&$('clock-restart-dialog').open)refreshClockPreview('restart-date','restart-time','restart-preview');
@@ -147,6 +171,7 @@ function makeOverlayCard(row,s){
   const name=makeEl('h3','timer-name',row.name),pill=makeEl('span','obs-state',statuses[s.status]);top.append(name,pill);
   const time=makeEl('div','timer-time',C.format(s.left));time.setAttribute('aria-label','Kalan süre');
   content.append(top,time);el.append(dial,content);
+  C.applyLook(el,row);
   return {el,time,ring,pill};
 }
 function makeCard(row,s,index){
@@ -158,6 +183,9 @@ function makeCard(row,s,index){
   const time=makeEl('div','timer-time',C.format(s.left));time.setAttribute('aria-label','Kalan süre');
   const track=makeEl('div','progress-track'),bar=makeEl('div','progress-bar');track.append(bar);track.setAttribute('aria-hidden','true');
   el.append(top,time,track);
+  C.applyLook(el,row);
+  const waiting=admin&&C.upcoming(row,s)?makeEl('p','display-waiting'):null;
+  if(waiting)el.append(waiting);
   if(!overlay){
     const meta=makeEl('div','timer-meta');
     const base=row.state==='idle'?row.duration_seconds:row.cycle_seconds;
@@ -204,7 +232,7 @@ function makeCard(row,s,index){
     el.append(bottom);
     if(busy.has(row.id))el.querySelectorAll('button,input').forEach(e=>e.disabled=true);
   }
-  return {el,time,bar,pill};
+  return {el,time,bar,pill,waiting};
 }
 function updateCard(node,s){
   if(!node)return;
@@ -213,7 +241,7 @@ function updateCard(node,s){
   node.time.classList.toggle('long',val.length>5);
   if(node.bar)node.bar.style.width=(s.progress*100).toFixed(2)+'%';
   if(node.ring)C.setRing(node.ring,s.progress);
-  node.el.className='timer-card '+(overlay?'obs-card ':'')+C.level(s)+' '+s.status;
+  node.el.className='timer-card '+(node.ring?'obs-card ':'')+C.level(s)+' '+s.status;
   if(node.pill)node.pill.textContent=statuses[s.status];
 }
 async function loadSdk(){
@@ -248,7 +276,7 @@ async function pull(){
       const data=result.data;
       if(!data||!Array.isArray(data.timers))throw Error('Geçersiz sunucu yanıtı.');
       const t1=performance.now();setClock(Number(data.server_ms),t0,t1);
-      rows=C.order(data.timers);lastSuccess=performance.now();initial=true;
+      rows=C.order(data.timers);ordering=C.listOrder(data.list_order);lastSuccess=performance.now();initial=true;
       connection('online','Canlı bağlantı');
       if(!overlay){
         $('dashboard').hidden=false;$('setup').hidden=true;
@@ -286,6 +314,7 @@ async function initRemote(){
     if(!overlay)window.MecayPush?.attach(client);
     await pull();
     client.channel('lt-timer-updates').on('postgres_changes',{event:'*',schema:'public',table:'lt_timers'},()=>pull())
+      .on('postgres_changes',{event:'*',schema:'public',table:'lt_list_settings'},()=>pull())
       .subscribe(status=>{realtime=status==='SUBSCRIBED';if(realtime)pull()});
     setInterval(()=>{if(!inFlight&&(performance.now()-lastSuccess>(realtime?10000:1800)))pull()},1000);
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
@@ -304,7 +333,7 @@ async function mutate(action,row,params={},errorTarget=null){
       if(action==='create'){
         const d=params.mode==='clock'?C.exactDuration(params.targetAt,n).duration:params.duration;let newRow={id:crypto.randomUUID(),name:params.name,timer_mode:params.mode||'duration',duration_seconds:d,cycle_seconds:d,state:'idle',end_at:null,paused_ms:null,broadcast:params.broadcast,created_at:new Date(n).toISOString(),updated_at:new Date(n).toISOString(),version:1,notify_start:!!params.notifyStart,notify_offsets:params.notifyOffsets||[]};
         if(params.start||params.mode==='clock')newRow=C.applyAction(newRow,'restart',n,params);
-        curr.push(newRow);
+        curr.push({...newRow,...params.presentation});
       }else{
         if(!r||r.version!==row.version)throw Error('Sayaç değişti. Tekrar deneyin.');
         if(action==='delete')curr=curr.filter(x=>x.id!==id);
@@ -316,11 +345,18 @@ async function mutate(action,row,params={},errorTarget=null){
       }
       localStorage.setItem(demoKey,JSON.stringify(curr));pullDemo();
     }else{
-      const result=await client.rpc('lt_timer_action_v14',{
+      const changesPresentation=action==='create'||action==='edit';
+      const info=params.presentation||{};
+      const args={
         p_action:action,p_id:row?.id||null,p_version:row?.version||null,
         p_name:params.name??null,p_duration:params.duration??null,p_broadcast:params.broadcast??null,p_start:params.start??false,p_delta:params.delta??null,p_notify_start:params.notifyStart??null,p_notify_offsets:params.notifyOffsets??null,p_mode:params.mode??null,p_target_at:params.targetAt??null
+      };
+      if(changesPresentation)Object.assign(args,{
+        p_display_lead_seconds:info.display_lead_seconds??null,p_text_color:info.text_color??null,
+        p_frame_color:info.frame_color??null,p_frame_style:info.frame_style??'standard'
       });
-      if(result.error)throw Error(result.error.code==='PGRST202'?'v1.4 Supabase güncellemesi eksik. SQL dosyasını çalıştır.':result.error.message);
+      const result=await client.rpc(changesPresentation?'lt_timer_action_v17':'lt_timer_action_v14',args);
+      if(result.error)throw Error(result.error.code==='PGRST202'?'Supabase güncellemesi eksik. Paketteki SQL adımlarını uygula.':result.error.message);
       const ok=await pull();
       if(!ok)toast('İşlem kaydedildi; sunucu yenilemesi bekleniyor.');
     }
@@ -394,6 +430,104 @@ function startTimer(row){
   refreshClockPreview('restart-date','restart-time','restart-preview');
   $('clock-restart-dialog').showModal();$('restart-time').focus();
 }
+const palettes={
+  gold:['#ffe2a4','#d6a244'],emerald:['#c1ffdd','#46db9b'],violet:['#e9dcff','#b690ff'],
+  ice:['#cdefff','#66c8fc'],ruby:['#ffd8df','#ff748a']
+};
+function setColors(text,frame){
+  customText=C.cleanColor(text);customFrame=C.cleanColor(frame);
+  $('text-color').value=customText||'#fcfaf5';$('frame-color').value=customFrame||'#e7b75f';
+}
+function syncDisplay(){
+  const late=$('display-mode').value==='late';
+  $('display-delay').hidden=!late;
+  for(const id of ['display-min','display-sec']){$(id).disabled=!late;$(id).required=late}
+}
+function readPresentation(){
+  let lead=null;
+  if($('display-mode').value==='late'){
+    const m=$('display-min').value,s=$('display-sec').value;
+    lead=Number(m)*60+Number(s);
+    if(!/^\d+$/.test(m)||!/^\d+$/.test(s)||Number(s)>59||lead<1||lead>86400)
+      throw Error('Gösterim süresini 1 saniye ile 24 saat arasında seç.');
+  }
+  return {display_lead_seconds:lead,text_color:customText,frame_color:customFrame,frame_style:C.cleanFrame($('frame-style').value)};
+}
+function previewLook(){
+  const host=$('look-preview'),obs=$('preview-mode').value==='obs';
+  const row={id:'preview',name:$('timer-name').value.trim()||'Örnek sayaç',text_color:customText,frame_color:customFrame,frame_style:$('frame-style').value};
+  const state={left:754000,status:'running',progress:.62};
+  host.className='look-preview'+(obs?' overlay-grid':'');
+  if(obs){
+    const node=makeOverlayCard(row,state);updateCard(node,state);host.replaceChildren(node.el);
+  }else{
+    const el=makeEl('article','timer-card');C.applyLook(el,row);
+    const header=makeEl('div','timer-top'),mark=makeEl('span','mark');
+    mark.innerHTML=icon('timer');header.append(mark,makeEl('h3','timer-name',row.name));
+    const track=makeEl('div','progress-track'),bar=makeEl('div','progress-bar');
+    bar.style.width='62%';track.append(bar);
+    el.append(header,makeEl('div','timer-time',C.format(state.left)),track);host.replaceChildren(el);
+  }
+}
+function openOrder(){
+  orderRevision=ordering.revision;
+  const existing=new Set(rows.map(row=>row.id));
+  const visible=C.displayEntries(rows,now(),ordering).map(o=>o.row.id);
+  orderDraft=[...new Set([...(ordering.mode==='manual'?ordering.ids.filter(id=>existing.has(id)):[]),...visible])];
+  $('order-mode').value=ordering.mode;
+  $('order-error').hidden=true;
+  renderOrder();$('order-dialog').showModal();
+}
+function moveOrder(from,to,focusDirection=0){
+  if(from<0||to<0||to>=orderDraft.length||from===to)return;
+  orderDraft.splice(to,0,orderDraft.splice(from,1)[0]);
+  renderOrder();
+  if(focusDirection){
+    const item=$('order-items').children[to],button=item.children[focusDirection<0?2:3];
+    (button.disabled?item:button).focus();
+  }
+}
+function renderOrder(){
+  const list=$('order-items'),names=new Map(rows.map(row=>[row.id,row.name]));
+  $('order-manual').hidden=$('order-mode').value!=='manual';
+  list.replaceChildren();
+  for(const [index,id] of orderDraft.entries()){
+    const item=makeEl('li','order-item');item.tabIndex=-1;item.draggable=true;
+    const grip=makeEl('span','order-grip','⠿');grip.setAttribute('aria-hidden','true');
+    item.append(grip,makeEl('span','order-name',names.get(id)||'Silinmiş sayaç'));
+    for(const direction of [-1,1]){
+      const button=makeEl('button','btn outline order-step',direction<0?'↑':'↓');button.type='button';
+      button.setAttribute('aria-label',(names.get(id)||'Sayaç')+(direction<0?' yukarı taşı':' aşağı taşı'));
+      button.disabled=index+direction<0||index+direction>=orderDraft.length;
+      button.onclick=()=>moveOrder(index,index+direction,direction);item.append(button);
+    }
+    item.addEventListener('dragstart',e=>{draggedId=id;e.dataTransfer.setData('text/plain',id);e.dataTransfer.effectAllowed='move'});
+    item.addEventListener('dragover',e=>{if(draggedId!==null)e.preventDefault()});
+    item.addEventListener('drop',e=>{e.preventDefault();moveOrder(orderDraft.indexOf(draggedId),index);draggedId=null});
+    item.addEventListener('dragend',()=>{draggedId=null});
+    list.append(item);
+  }
+  if(!orderDraft.length)list.append(makeEl('li','muted','Şu anda sıralanacak görünür sayaç yok.'));
+}
+async function saveOrder(e){
+  e.preventDefault();
+  if(!admin||$('order-submit').disabled)return;
+  const button=$('order-submit'),error=$('order-error'),mode=$('order-mode').value;
+  button.disabled=true;error.hidden=true;
+  try{
+    const current=new Set(rows.map(row=>row.id));
+    const ids=mode==='manual'?orderDraft:ordering.ids.filter(id=>current.has(id));
+    if(demo){
+      localStorage.setItem(demoOrderKey,JSON.stringify({mode,ids,revision:orderRevision+1}));pullDemo();
+    }else{
+      const result=await client.rpc('lt_list_order_v17',{p_mode:mode,p_ids:ids,p_revision:orderRevision});
+      if(result.error)throw Error(result.error.message);
+      await pull();
+    }
+    $('order-dialog').close();toast('Sayaç sırası kaydedildi.');
+  }catch(err){error.textContent=err.message;error.hidden=false}
+  finally{button.disabled=false}
+}
 function openTimer(row=null){
   if(!admin)return;
   editing=row;$('timer-dialog-title').textContent=row?'Sayacı düzenle':'Yeni sayaç';
@@ -402,6 +536,11 @@ function openTimer(row=null){
   $('timer-broadcast').checked=row?.broadcast??true;$('start-now').checked=true;
   const offs=row?.notify_offsets??[];notificationOffsets=offs.filter(n=>n>0);
   $('notify-start').checked=!!row?.notify_start;$('notify-end').checked=offs.includes(0);$('offset-error').hidden=true;renderOffsets();
+  const lead=C.displayLead(row||{});
+  $('display-mode').value=lead?'late':'now';$('display-min').value=lead?Math.floor(lead/60):30;
+  $('display-sec').value=lead?lead%60:0;
+  $('look-palette').value='';$('frame-style').value=C.cleanFrame(row?.frame_style);$('preview-mode').value='mobile';
+  setColors(row?.text_color,row?.frame_color);syncDisplay();previewLook();
   $('edit-hint').hidden=!row;syncTimerMode();
   $('timer-error').hidden=true;$('timer-submit').textContent=row?'Kaydet':'Oluştur ve başlat';
   $('timer-dialog').showModal();$('timer-name').focus();
@@ -412,6 +551,20 @@ function openDelete(row){
   $('delete-error').hidden=true;$('delete-dialog').showModal();
 }
 function bindUi(){
+  $('order-open').onclick=openOrder;
+  $('order-mode').addEventListener('change',renderOrder);
+  $('order-form').addEventListener('submit',saveOrder);
+  $('display-mode').addEventListener('change',syncDisplay);
+  for(const id of ['frame-style','preview-mode','timer-name'])$(id).addEventListener('input',previewLook);
+  $('text-color').addEventListener('input',()=>{customText=C.cleanColor($('text-color').value);$('look-palette').value='';previewLook()});
+  $('frame-color').addEventListener('input',()=>{customFrame=C.cleanColor($('frame-color').value);$('look-palette').value='';previewLook()});
+  $('look-reset').onclick=()=>{setColors(null,null);$('look-palette').value='';$('frame-style').value='standard';previewLook()};
+  $('look-palette').addEventListener('change',()=>{
+    const name=$('look-palette').value;
+    if(name==='default')setColors(null,null);
+    else if(palettes[name])setColors(...palettes[name]);
+    previewLook();
+  });
   const shareUrl=()=>{
     try{
       const base=new URL(cfg.siteUrl);
@@ -484,9 +637,10 @@ function bindUi(){
     e.preventDefault();const err=$('timer-error'),btn=$('timer-submit');
     if(btn.disabled)return;
     const name=$('timer-name').value.trim(),mode=$('timer-mode').value==='clock'?'clock':'duration';
-    let duration,targetAt=null,notifyOffsets;
+    let duration,targetAt=null,notifyOffsets,presentation;
     try{
       if(!name)throw Error('Sayaç adı gir.');
+      presentation=readPresentation();
       if(mode==='clock'){
         if(editing)duration=editing.duration_seconds;
         else{const target=C.clockTarget($('target-date').value,$('target-time').value,now());duration=target.duration;targetAt=target.iso;}
@@ -496,7 +650,7 @@ function bindUi(){
       notifyOffsets=C.normalizeOffsets([...notificationOffsets,...($('notify-end').checked?[0]:[])],maxOffset);
     }catch(e){err.textContent=e.message;err.hidden=false;return}
     btn.disabled=true;err.hidden=true;
-    const ok=await mutate(editing?'edit':'create',editing,{name,duration,mode,targetAt,broadcast:$('timer-broadcast').checked,start:mode==='clock'||$('start-now').checked,notifyStart:$('notify-start').checked,notifyOffsets},err);
+    const ok=await mutate(editing?'edit':'create',editing,{name,duration,mode,targetAt,broadcast:$('timer-broadcast').checked,start:mode==='clock'||$('start-now').checked,notifyStart:$('notify-start').checked,notifyOffsets,presentation},err);
     btn.disabled=false;if(ok&&$('timer-dialog').open)$('timer-dialog').close();
   });
   $('delete-form').addEventListener('submit',async e=>{
@@ -517,7 +671,7 @@ function bindUi(){
 if(!overlay)bindUi();
 if(demo){
   if(!overlay){$('demo-banner').hidden=false;$('dashboard').hidden=false;setAdmin(true)}
-  pullDemo();window.addEventListener('storage',e=>{if(e.key===demoKey)pullDemo()});
+  pullDemo();window.addEventListener('storage',e=>{if(e.key===demoKey||e.key===demoOrderKey)pullDemo()});
 }else if(configured()){if(!overlay)$('login').disabled=true;initRemote().then(()=>{if(!overlay)$('login').disabled=!client})}
 else if(!overlay){$('setup').hidden=false;$('login').hidden=true;connection('offline','Kurulum gerekli')}
 setInterval(render,100);

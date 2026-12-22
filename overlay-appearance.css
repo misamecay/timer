@@ -22,3 +22,6 @@ body.overlay[data-layout="vertical"] .overlay-grid{flex-direction:column;flex-wr
 body.overlay[data-layout="vertical"] .overlay-grid .obs-card{flex:none;width:min(100%,360px);max-width:415px}
 @media(max-width:420px){.overlay-grid .obs-card .timer-name{font-size:19px}}
 @media(max-width:300px){.overlay-grid .obs-card .timer-name{font-size:16px}}
+
+/* The preview is rendered with the same OBS card styles. */
+.look-preview .obs-card { flex: 1 1 100%; }
