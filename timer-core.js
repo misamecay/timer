@@ -15,7 +15,27 @@
     const end=Date.parse(timer.end_at);
     if(!Number.isFinite(end))return {status:'idle',left:0,visible:false,progress:0};
     const left=Math.max(0,end-now);
-    return {status:left>0?'running':now<end+GRACE?'finished':'expired',left,visible:now<end+GRACE,progress:Math.min(1,left/total)};
+    const grace=finishHold(timer)*1000;
+    return {status:left>0?'running':now<end+grace?'finished':'expired',left,visible:now<end+grace,progress:Math.min(1,left/total)};
+  }
+  function finishHold(row){
+    const value=row.finish_hold_seconds;
+    return Number.isInteger(value)&&value>=0&&value<=300?value:GRACE/1000;
+  }
+  function batchTargets(value,now){
+    const times=value.trim().split(/[\s,;]+/).filter(Boolean);
+    if(!times.length||times.length>24)throw Error('1–24 bitiş saati gir.');
+    const date=turkeyDate(now);
+    const tomorrow=turkeyDate(now+86400000);
+    const targets=times.map(time=>{
+      if(!/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(time))throw Error('Saatleri 19:00 21:00 23:00 gibi gir.');
+      const [h,m,s='00']=time.split(':');
+      const iso=date+'T'+h+':'+m+':'+s+'+03:00';
+      const day=Date.parse(iso)>now?date:tomorrow;
+      return {...clockTarget(day,time,now),day,label:h+':'+m+(s==='00'?'':':'+s)};
+    });
+    if(new Set(targets.map(t=>t.target)).size!==targets.length)throw Error('Aynı bitiş saati birden fazla girilemez.');
+    return targets.sort((a,b)=>a.target-b.target);
   }
   function displayLead(row){
     const seconds=Number(row.display_lead_seconds);
@@ -165,5 +185,5 @@
     r.updated_at=new Date(now).toISOString();r.version=(r.version||0)+1;
     return r;
   }
-  return {GRACE,DELTAS,displayLead,upcoming,listOrder,sortEntries,displayEntries,cleanColor,cleanFrame,applyLook,turkeyDate,clockTarget,exactDuration,ringProgress,RING_SVG,setRing,adjustRemaining,normalizeOffsets,milestoneLabel,stateOf,format,parseDuration,splitDuration,order,level,applyAction};
+  return {GRACE,DELTAS,finishHold,batchTargets,displayLead,upcoming,listOrder,sortEntries,displayEntries,cleanColor,cleanFrame,applyLook,turkeyDate,clockTarget,exactDuration,ringProgress,RING_SVG,setRing,adjustRemaining,normalizeOffsets,milestoneLabel,stateOf,format,parseDuration,splitDuration,order,level,applyAction};
 });

@@ -23,14 +23,15 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="v14.css">
   <link rel="stylesheet" href="desktop-launch.css">
-  <link rel="stylesheet" href="timer-type.css?v=1.7.1">
-  <link rel="stylesheet" href="overlay-appearance.css?v=1.7.1">
-  <link rel="stylesheet" href="v17.css?v=1.7.1">
+  <link rel="stylesheet" href="timer-type.css?v=1.8.0">
+  <link rel="stylesheet" href="overlay-appearance.css?v=1.8.0">
+  <link rel="stylesheet" href="v17.css?v=1.8.0">
+  <link rel="stylesheet" href="v18.css?v=1.8.0">
   <script defer src="config.js"></script>
-  <script defer src="timer-core.js?v=1.7.1"></script>
-  <script defer src="app.js?v=1.7.1"></script>
+  <script defer src="timer-core.js?v=1.8.0"></script>
+  <script defer src="app.js?v=1.8.0"></script>
   <script defer src="push.js"></script>
-  <script defer src="desktop-launch.js?v=1.7.1"></script>
+  <script defer src="desktop-launch.js?v=1.8.0"></script>
 </head>
 <body>
   <header class="topbar">
@@ -44,7 +45,7 @@
         <span class="connection" id="connection" role="status"><i></i><span id="connection-text">Bağlanıyor</span></span>
         <button class="btn ghost" id="share" title="WhatsApp ile paylaş"><span class="icon" data-icon="share"></span><span class="nav-label">Paylaş</span></button>
         <button class="btn ghost notification-button" id="notification-button" aria-label="Bildirim ayarları" title="Bildirim ayarları"><span class="icon" data-icon="bell"></span><span class="nav-label">Bildirim</span></button>
-        <button class="btn outline" id="login"><span class="icon" data-icon="lock"></span><span class="admin-login-label">Yönetici</span></button>
+        <button class="btn outline" id="login"><span class="icon" data-icon="lock"></span><span class="admin-login-label">Giriş</span></button>
         <button class="btn ghost" id="logout" hidden><span class="icon" data-icon="logout"></span><span>Çıkış</span></button>
       </div>
     </div>
@@ -71,14 +72,30 @@
           <button id="new-timer" class="btn gold admin-only" hidden><span class="icon" data-icon="plus"></span> Yeni sayaç</button>
         </div>
       </div>
-      <div class="admin-toolbar admin-only" hidden>
-        <div class="toolbar-left"><span class="icon gold-text" data-icon="monitor"></span><div><strong>OBS yayın bağlantıları</strong><small>Yatay veya dikey kaynağı seç; yalnız yayına açık sayaçlar görünür.</small></div></div>
+      <nav id="account-nav" class="account-nav" aria-label="Sayaç listeleri" hidden>
+        <button id="show-shared" class="btn outline" type="button">Varsayılan sayaçlar</button>
+        <button id="show-mine" class="btn outline" type="button" hidden>Benim sayaçlarım</button>
+        <button id="account-open" class="btn outline" type="button">Hesabım</button>
+        <button id="members-open" class="btn outline" type="button" hidden>Üye onayları</button>
+        <span id="membership-status" class="muted" role="status"></span>
+      </nav>
+      <div class="admin-toolbar">
+        <div class="toolbar-left"><span class="icon gold-text" data-icon="monitor"></span><div><strong>OBS yayın bağlantıları</strong><small>Varsayılan sayaçlar · OBS’de yalnızca yayına açılanlar görünür.</small></div></div>
         <div class="toolbar-right">
           <div class="obs-link-group"><span>YATAY</span><button class="btn outline" id="copy-obs" type="button"><span class="icon" data-icon="copy"></span> Kopyala</button><a class="btn ghost" id="open-obs" target="_blank" rel="noopener"><span class="icon" data-icon="external"></span> Önizle</a></div>
           <div class="obs-link-group"><span>DİKEY</span><button class="btn outline" id="copy-obs-vertical" type="button"><span class="icon" data-icon="copy"></span> Kopyala</button><a class="btn ghost" id="open-obs-vertical" target="_blank" rel="noopener"><span class="icon" data-icon="external"></span> Önizle</a></div>
         </div>
       </div>
-      <div class="section-heading"><h2 id="list-title">Aktif sayaçlar</h2><div class="list-actions"><span id="timer-count" class="muted"></span><button id="order-open" class="btn outline admin-only" type="button" hidden>Sıralama</button></div></div>
+      <div id="personal-obs" class="admin-toolbar" hidden>
+        <div class="toolbar-left"><div><strong>Kişisel OBS bağlantıları</strong><p class="obs-links-note">Bağlantıya sahip olanlar yayına açtığın kişisel sayaçları görebilir.</p></div></div>
+        <div class="account-nav">
+          <button id="share-create" class="btn outline" type="button">Bağlantı oluştur</button>
+          <button id="share-disable" class="btn ghost" type="button" hidden>Paylaşımı kapat</button>
+          <button id="own-obs-horizontal" class="btn outline" type="button" hidden>Yatay bağlantıyı kopyala</button>
+          <button id="own-obs-vertical" class="btn outline" type="button" hidden>Dikey bağlantıyı kopyala</button>
+        </div>
+      </div>
+      <div class="section-heading"><h2 id="list-title">Aktif sayaçlar</h2><div class="list-actions"><span id="timer-count" class="muted"></span><button id="order-open" class="btn outline admin-only" type="button" hidden>Sıralama</button><button id="batch-open" class="btn outline admin-only" type="button" hidden>Toplu saat</button></div></div>
       <div id="timer-list" class="timer-grid" aria-live="off"></div>
       <section id="upcoming-panel" class="list-section" hidden>
         <div class="section-heading"><h2>Yaklaşanlar</h2><span id="upcoming-count" class="muted"></span></div>
@@ -96,15 +113,63 @@
       </div>
       <div class="shortcuts admin-only" hidden><span class="icon gold-text" data-icon="keyboard"></span><div><strong>Klavye kısayolları</strong><span><kbd>1</kbd>–<kbd>9</kbd> Başlat / yeniden başlat <span class="dot-sep">·</span> <kbd>Shift</kbd> + <kbd>1</kbd>–<kbd>9</kbd> Duraklat / devam et</span></div><label class="switch-label"><input id="shortcuts-enabled" type="checkbox" checked><span class="switch"></span> Açık</label></div>
     </section>
-    <footer class="footer"><div><img src="assets/icon.svg" width="25" height="25" alt=""> <strong>Mecay Timer</strong><span class="muted">v1.7.1</span></div><span>Tek zaman. Herkes için.</span></footer>
+    <footer class="footer"><div><img src="assets/icon.svg" width="25" height="25" alt=""> <strong>Mecay Timer</strong><span class="muted">v1.8.0</span></div><span>Tek zaman. Herkes için.</span></footer>
   </main>
   <dialog id="login-dialog">
     <form id="login-form">
-      <div class="dialog-head"><div><span class="eyebrow">YÖNETİM</span><h2>Yönetici girişi</h2></div><button type="button" class="btn icon-btn" data-close="login-dialog" aria-label="Kapat"><span class="icon" data-icon="close"></span></button></div>
-      <label class="field">E-posta<input type="email" id="email" required autocomplete="username" placeholder="ornek@eposta.com"></label>
+      <div class="dialog-head"><div><span class="eyebrow">YÖNETİM</span><h2>Hesaba giriş</h2></div><button type="button" class="btn icon-btn" data-close="login-dialog" aria-label="Kapat"><span class="icon" data-icon="close"></span></button></div>
+      <label class="field">E-posta veya kullanıcı adı<input id="email" required maxlength="254" autocomplete="username"></label>
       <label class="field">Şifre<input type="password" id="password" required autocomplete="current-password" placeholder="Şifren"></label>
       <p id="login-error" class="form-error" role="alert" hidden></p>
       <button id="login-submit" class="btn gold full" type="submit">Giriş yap</button>
+      <button id="signup-open" class="btn outline full" type="button">Üye ol</button>
+    </form>
+  </dialog>
+  <dialog id="signup-dialog">
+    <form id="signup-form">
+      <div class="dialog-head"><h2>Üye ol</h2><button class="btn icon-btn" type="button" data-close="signup-dialog" aria-label="Kapat">×</button></div>
+      <label class="field">E-posta<input id="signup-email" type="email" required maxlength="254" autocomplete="email"></label>
+      <label class="field">Şifre<input id="signup-password" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></label>
+      <p class="muted">E-postanı doğruladıktan sonra hesabın yönetici onayı bekler.</p>
+      <p id="signup-status" class="form-error" role="status" hidden></p>
+      <button id="signup-submit" class="btn gold full" type="submit">Kayıt ol</button>
+    </form>
+  </dialog>
+  <dialog id="account-dialog">
+    <form id="account-form">
+      <div class="dialog-head"><h2>Hesabım</h2><button class="btn icon-btn" type="button" data-close="account-dialog" aria-label="Kapat">×</button></div>
+      <label class="field">Kullanıcı adı<input id="account-username" required minlength="3" maxlength="24" pattern="[a-zA-Z0-9_]+" autocomplete="off"></label>
+      <p class="muted">3–24 harf, rakam veya alt çizgi. E-posta ile giriş de kullanılabilir.</p>
+      <p id="account-error" class="form-error" role="alert" hidden></p>
+      <button id="account-save" class="btn gold full" type="submit">Kullanıcı adını kaydet</button>
+    </form>
+  </dialog>
+  <dialog id="members-dialog">
+    <div id="members-body">
+      <div class="dialog-head"><h2>Üye onayları</h2><button class="btn icon-btn" type="button" data-close="members-dialog" aria-label="Kapat">×</button></div>
+      <p id="members-error" class="form-error" role="alert" hidden></p>
+      <div id="member-list" class="member-list"></div>
+    </div>
+  </dialog>
+  <dialog id="batch-dialog">
+    <form id="batch-form">
+      <div class="dialog-scroll">
+      <div class="dialog-head"><h2>Toplu saat ekle</h2><button class="btn icon-btn" type="button" data-close="batch-dialog" aria-label="Kapat">×</button></div>
+      <label class="field">Sayaç adı<input id="batch-name" required maxlength="60"></label>
+      <label class="field">Bitiş saatleri (TSİ)<textarea id="batch-times" rows="3" required maxlength="300" placeholder="19:00 21:00 23:00"></textarea></label>
+      <p class="muted">Her saat bir sayaç olur. Bugün geçmiş olan saat yarına alınır.</p>
+      <p id="batch-preview" class="batch-preview" role="status"></p>
+      <label class="field">Gösterim<select id="batch-display"><option value="now">Hemen göster</option><option value="late">Son süre kala göster</option></select></label>
+      <div class="look-grid" id="batch-delay" hidden>
+        <label class="field">Dakika<input id="batch-min" type="number" min="0" max="1440" value="30"></label>
+        <label class="field">Saniye<input id="batch-sec" type="number" min="0" max="59" value="0"></label>
+      </div>
+      <label class="field">Bittikten sonra listede kalma (sn)<input id="batch-hold" type="number" min="0" max="300" value="15" required></label>
+      <label class="switch-label"><input id="batch-broadcast" type="checkbox" checked><span class="switch"></span> OBS yayınına al</label>
+      </div>
+      <div class="dialog-footer"><p id="batch-error" class="form-error" role="alert" hidden></p>
+      <button id="batch-submit" class="btn gold full" type="submit">Sayaçları oluştur</button>
+    </div>
     </form>
   </dialog>
   <dialog id="order-dialog">
@@ -121,6 +186,7 @@
   </dialog>
   <dialog id="timer-dialog">
     <form id="timer-form">
+      <div class="dialog-scroll">
       <div class="dialog-head"><div><span class="eyebrow">SAYAÇ AYARLARI</span><h2 id="timer-dialog-title">Yeni sayaç</h2></div><button type="button" class="btn icon-btn" data-close="timer-dialog" aria-label="Kapat"><span class="icon" data-icon="close"></span></button></div>
       <label class="field">Sayaç adı<input id="timer-name" required maxlength="60" autocomplete="off" placeholder="Örn. Sayaç 1"></label>
       <label class="field">Geri sayım türü<select id="timer-mode"><option value="duration">Süreye göre</option><option value="clock">Saate göre (Türkiye saati)</option></select></label>
@@ -154,10 +220,11 @@
           <label class="field">Çerçeve rengi<input id="frame-color" type="color" value="#e7b75f"></label>
         </div>
         <button id="look-reset" type="button" class="btn ghost look-reset">Varsayılan renklere dön</button>
+        <label class="field">Bittikten sonra listede kalma (sn)<input id="finish-hold" type="number" min="0" max="300" value="15" required></label>
         <label class="field">Önizleme<select id="preview-mode"><option value="mobile">Mobil</option><option value="obs">OBS</option></select></label>
         <div id="look-preview" class="look-preview" aria-hidden="true"></div>
       </fieldset>
-      <fieldset class="notify-fieldset">
+      <fieldset id="timer-notifications-form" class="notify-fieldset">
         <legend><span class="icon" data-icon="bell"></span> Bildirim zamanları</legend>
         <p>Bu sayaç için bildirim alacak cihazları değil, bildirimin gönderileceği anları seç.</p>
         <div class="notify-toggles">
@@ -180,8 +247,10 @@
         <p id="offset-error" class="form-error" hidden></p>
       </fieldset>
       <p class="muted" id="edit-hint" hidden>Tür veya süre değişikliği sonraki yeniden başlatmada uygulanır. Mevcut tur etkilenmez.</p>
-      <p id="timer-error" class="form-error" role="alert" hidden></p>
+      </div>
+      <div class="dialog-footer"><p id="timer-error" class="form-error" role="alert" hidden></p>
       <button id="timer-submit" type="submit" class="btn gold full">Oluştur ve başlat</button>
+    </div>
     </form>
   </dialog>
   <dialog id="clock-restart-dialog">

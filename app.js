@@ -3,6 +3,11 @@
 const C=window.TimerCore, cfg=window.MECAY_TIMER_CONFIG||{}, $=id=>document.getElementById(id);
 const overlay=document.body.dataset.overlay==='true';
 const demo=new URLSearchParams(location.search).get('demo')==='1';
+const shareQuery=new URLSearchParams((location.hash||'').slice(1)).get('share');
+const shareRequested=shareQuery!==null;
+const shareKey=shareQuery&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(shareQuery)?shareQuery:null;
+let scope='shared',account=null,viewEpoch=0;
+
 if(overlay)document.body.dataset.layout=new URLSearchParams(location.search).get('layout')==='vertical'?'vertical':'horizontal';
 const icons={
   bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
@@ -75,8 +80,9 @@ function setAdmin(value){
   admin=value;
   if(overlay)return;
   document.querySelectorAll('.admin-only').forEach(el=>el.hidden=!admin);
-  $('login').hidden=admin||(!demo&&!configured());
-  $('logout').hidden=!admin;
+  $('login').hidden=(demo?admin:sessionPresent)||(!demo&&!configured());
+  $('logout').hidden=demo?!admin:!sessionPresent;
+  accountUi();
   $('view-label').textContent=admin?'YÖNETİM PANELİ':'CANLI TAKİP';
   $('page-title').innerHTML=admin?'Sayaç yönetimi<span class="gold-text">.</span>':'Canlı sayaçlar<span class="gold-text">.</span>';
   $('page-description').textContent=admin?'Sayaçlarını başlat, yönet ve yayına al.':'Tüm sayaçlar tek bir ortak zamanla senkronize.';
@@ -189,7 +195,7 @@ function makeCard(row,s,index){
   if(!overlay){
     const meta=makeEl('div','timer-meta');
     const base=row.state==='idle'?row.duration_seconds:row.cycle_seconds;
-    meta.append(makeEl('span','',row.timer_mode==='clock'?(row.end_at?'Bitiş (TSİ): '+new Date(row.end_at).toLocaleTimeString('tr-TR',{timeZone:'Europe/Istanbul',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'Saate göre'):'Tur süresi: '+C.format(base*1000)),makeEl('span','',s.status==='finished'?'15 sn boyunca görünür':s.status==='expired'?'Tur tamamlandı':s.status==='idle'?'Başlatılmaya hazır':'Kalan süre'));
+    meta.append(makeEl('span','',row.timer_mode==='clock'?(row.end_at?'Bitiş (TSİ): '+new Date(row.end_at).toLocaleTimeString('tr-TR',{timeZone:'Europe/Istanbul',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'Saate göre'):'Tur süresi: '+C.format(base*1000)),makeEl('span','',s.status==='finished'?C.finishHold(row)+' sn boyunca görünür':s.status==='expired'?'Tur tamamlandı':s.status==='idle'?'Başlatılmaya hazır':'Kalan süre'));
     el.append(meta);
     const labels=[];
     if(row.notify_start)labels.push('Başlangıç');
@@ -266,25 +272,28 @@ async function pull(){
   if(!client)return false;
   if(inFlight){again=true;return inFlight}
   inFlight=(async()=>{
-    const t0=performance.now();
+    const t0=performance.now(),epoch=viewEpoch;
     try{
       const abort=new AbortController();
       const timeout=setTimeout(()=>abort.abort(),8000);
       let result;
-      try{result=await client.rpc('lt_snapshot').abortSignal(abort.signal)}finally{clearTimeout(timeout)}
+      try{result=await client.rpc('lt_snapshot_v18',{p_list:scope,p_share:shareKey}).abortSignal(abort.signal)}finally{clearTimeout(timeout)}
+      if(epoch!==viewEpoch)return false;
       if(result.error)throw Error(result.error.message);
       const data=result.data;
       if(!data||!Array.isArray(data.timers))throw Error('Geçersiz sunucu yanıtı.');
       const t1=performance.now();setClock(Number(data.server_ms),t0,t1);
+      if(scope==='auto')scope=data.list==='mine'?'mine':'shared';
       rows=C.order(data.timers);ordering=C.listOrder(data.list_order);lastSuccess=performance.now();initial=true;
       connection('online','Canlı bağlantı');
       if(!overlay){
         $('dashboard').hidden=false;$('setup').hidden=true;
-        setAdmin(sessionPresent&&data.is_admin===true);
+        setAdmin(sessionPresent&&data.can_edit===true);
         errorBanner('');
       }
       render();return true;
     }catch(e){
+      if(epoch!==viewEpoch)return false;
       connection('offline','Bağlantı kesildi');
       if(!overlay&&!initial)$('setup').hidden=false;
       if(!overlay)errorBanner(initial?'Bağlantı koptu. Bilinen süreler ilerlemeye devam ediyor; yeni işlemler için bağlantının gelmesini bekle.':'Sunucuya bağlanılamadı. Supabase URL, anahtar ve SQL kurulumunu kontrol et. '+e.message);
@@ -296,19 +305,42 @@ async function pull(){
   })();
   return inFlight;
 }
+async function initOverlay(){
+  if(shareRequested&&!shareKey){initial=true;render();return}
+  async function refresh(){
+    if(inFlight)return;
+    const start=performance.now(),abort=new AbortController();
+    const timeout=setTimeout(()=>abort.abort(),8000);
+    inFlight=true;
+    try{
+      const response=await fetch(cfg.supabaseUrl+'/rest/v1/rpc/lt_snapshot_v18',{
+        method:'POST',headers:{apikey:cfg.supabaseKey,'Content-Type':'application/json',Accept:'application/json'},
+        body:JSON.stringify({p_list:'shared',p_share:shareKey}),signal:abort.signal,redirect:'error',cache:'no-store'
+      });
+      if(!response.ok)throw Error('OBS bağlantısı kullanılamıyor.');
+      const data=await response.json();
+      if(!Array.isArray(data.timers))throw Error('Geçersiz sayaç listesi.');
+      setClock(Number(data.server_ms),start,performance.now());
+      rows=C.order(data.timers);ordering=C.listOrder(data.list_order);lastSuccess=performance.now();initial=true;
+      render();
+    }catch{}finally{clearTimeout(timeout);inFlight=null}
+  }
+  await refresh();setInterval(refresh,1800);
+}
 async function initRemote(){
   try{
     await loadSdk();
     client=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseKey,{
-      auth:{persistSession:!overlay,autoRefreshToken:!overlay,detectSessionInUrl:false,
+      auth:{persistSession:!overlay,autoRefreshToken:!overlay,detectSessionInUrl:!overlay,
         storageKey:'mecay-timer-auth-v1'}
     });
     if(!overlay){
       const {data}=await client.auth.getSession();sessionPresent=!!data.session;
+      if(sessionPresent){scope='auto';await fetchAccount();}
       client.auth.onAuthStateChange((event,session)=>{
         // SDK auth kilidinin içinde başka Supabase sorgusu beklenmez.
         sessionPresent=!!session;
-        setTimeout(()=>{if(!session)setAdmin(false);pull()},0);
+        setTimeout(async()=>{if(!session){account=null;switchScope('shared')}else{await fetchAccount();await pull()}},0);
       });
     }
     if(!overlay)window.MecayPush?.attach(client);
@@ -317,6 +349,7 @@ async function initRemote(){
       .on('postgres_changes',{event:'*',schema:'public',table:'lt_list_settings'},()=>pull())
       .subscribe(status=>{realtime=status==='SUBSCRIBED';if(realtime)pull()});
     setInterval(()=>{if(!inFlight&&(performance.now()-lastSuccess>(realtime?10000:1800)))pull()},1000);
+    if(!overlay)setInterval(()=>{if(sessionPresent)fetchAccount()},12000);
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
     window.addEventListener('online',pull);
   }catch(e){connection('offline','Bağlantı yok');errorBanner(e.message);if(!overlay){$('login').disabled=true;if(!initial)$('setup').hidden=false;}}
@@ -345,17 +378,13 @@ async function mutate(action,row,params={},errorTarget=null){
       }
       localStorage.setItem(demoKey,JSON.stringify(curr));pullDemo();
     }else{
-      const changesPresentation=action==='create'||action==='edit';
-      const info=params.presentation||{};
-      const args={
-        p_action:action,p_id:row?.id||null,p_version:row?.version||null,
-        p_name:params.name??null,p_duration:params.duration??null,p_broadcast:params.broadcast??null,p_start:params.start??false,p_delta:params.delta??null,p_notify_start:params.notifyStart??null,p_notify_offsets:params.notifyOffsets??null,p_mode:params.mode??null,p_target_at:params.targetAt??null
-      };
-      if(changesPresentation)Object.assign(args,{
-        p_display_lead_seconds:info.display_lead_seconds??null,p_text_color:info.text_color??null,
-        p_frame_color:info.frame_color??null,p_frame_style:info.frame_style??'standard'
-      });
-      const result=await client.rpc(changesPresentation?'lt_timer_action_v17':'lt_timer_action_v14',args);
+      const result=await client.rpc('lt_timer_v18',{p_list:scope,p_payload:{
+        action,id:row?.id??null,version:row?.version??null,name:params.name??null,duration:params.duration??null,
+        broadcast:params.broadcast??null,start:params.start??false,delta:params.delta??null,
+        notify_start:scope==='shared'?params.notifyStart??null:false,
+        notify_offsets:scope==='shared'?params.notifyOffsets??null:[],
+        mode:params.mode??null,target_at:params.targetAt??null,look:params.presentation??null
+      }});
       if(result.error)throw Error(result.error.code==='PGRST202'?'Supabase güncellemesi eksik. Paketteki SQL adımlarını uygula.':result.error.message);
       const ok=await pull();
       if(!ok)toast('İşlem kaydedildi; sunucu yenilemesi bekleniyor.');
@@ -451,7 +480,7 @@ function readPresentation(){
     if(!/^\d+$/.test(m)||!/^\d+$/.test(s)||Number(s)>59||lead<1||lead>86400)
       throw Error('Gösterim süresini 1 saniye ile 24 saat arasında seç.');
   }
-  return {display_lead_seconds:lead,text_color:customText,frame_color:customFrame,frame_style:C.cleanFrame($('frame-style').value)};
+  return {display_lead_seconds:lead,finish_hold_seconds:holdValue('finish-hold'),text_color:customText,frame_color:customFrame,frame_style:C.cleanFrame($('frame-style').value)};
 }
 function previewLook(){
   const host=$('look-preview'),obs=$('preview-mode').value==='obs';
@@ -520,7 +549,7 @@ async function saveOrder(e){
     if(demo){
       localStorage.setItem(demoOrderKey,JSON.stringify({mode,ids,revision:orderRevision+1}));pullDemo();
     }else{
-      const result=await client.rpc('lt_list_order_v17',{p_mode:mode,p_ids:ids,p_revision:orderRevision});
+      const result=await client.rpc('lt_order_v18',{p_list:scope,p_mode:mode,p_ids:ids,p_revision:orderRevision});
       if(result.error)throw Error(result.error.message);
       await pull();
     }
@@ -540,6 +569,8 @@ function openTimer(row=null){
   $('display-mode').value=lead?'late':'now';$('display-min').value=lead?Math.floor(lead/60):30;
   $('display-sec').value=lead?lead%60:0;
   $('look-palette').value='';$('frame-style').value=C.cleanFrame(row?.frame_style);$('preview-mode').value='mobile';
+  $('finish-hold').value=C.finishHold(row||{});
+  $('timer-notifications-form').hidden=scope==='mine';
   setColors(row?.text_color,row?.frame_color);syncDisplay();previewLook();
   $('edit-hint').hidden=!row;syncTimerMode();
   $('timer-error').hidden=true;$('timer-submit').textContent=row?'Kaydet':'Oluştur ve başlat';
@@ -550,7 +581,175 @@ function openDelete(row){
   deleting=row;$('delete-text').textContent='“'+row.name+'” kalıcı olarak silinecek ve bütün ekranlardan kaldırılacak.';
   $('delete-error').hidden=true;$('delete-dialog').showModal();
 }
+function holdValue(id){
+  const input=String($(id).value);
+  if(!/^\d+$/.test(input)||Number(input)>300)throw Error('Bitişte gösterim 0–300 saniye arasında olmalı.');
+  return Number(input);
+}
+function obsUrl(layout,token){
+  const u=new URL(getUrl('overlay.html'));
+  u.searchParams.set('layout',layout);
+  if(token)u.hash=new URLSearchParams({share:token}).toString();
+  return u.href;
+}
+function accountUi(){
+  if(overlay)return;
+  const signed=!demo&&sessionPresent;
+  $('account-nav').hidden=!signed;
+  $('show-mine').hidden=account?.approval!=='approved';
+  $('show-mine').setAttribute('aria-pressed',String(scope==='mine'));
+  $('show-shared').setAttribute('aria-pressed',String(scope==='shared'));
+  $('members-open').hidden=!account?.owner;
+  $('membership-status').textContent=account?.approval==='blocked'?'Hesap erişimi durduruldu.':account?.approval==='pending'?'Yönetici onayı bekleniyor.':'';
+  $('personal-obs').hidden=scope!=='mine'||!admin;
+  $('share-create').textContent=account?.share_token?'Bağlantıyı yenile':'Bağlantı oluştur';
+  for(const id of ['share-disable','own-obs-horizontal','own-obs-vertical'])$(id).hidden=!account?.share_token;
+}
+async function fetchAccount(){
+  if(!client||!sessionPresent)return;
+  const epoch=viewEpoch;
+  try{
+    const result=await client.rpc('lt_account_v18',{});
+    if(!result.error&&sessionPresent&&epoch===viewEpoch){
+      account=result.data;accountUi();
+      if(scope==='mine'&&account?.approval!=='approved')switchScope('shared');
+    }
+  }catch{}
+}
+function switchScope(next){
+  viewEpoch++;scope=next;
+  rows=[];ordering=C.listOrder();undoMap.clear();setAdmin(false);render();
+  for(const id of ['timer-dialog','batch-dialog','clock-restart-dialog','order-dialog','adjust-dialog','delete-dialog'])
+    if($(id).open)$(id).close();
+  pull();
+}
+async function sharePersonal(enable){
+  if(!client||!admin||scope!=='mine')return;
+  if(account?.share_token&&enable&&!window.confirm('Eski kişisel OBS bağlantıları kapanacak. Yenilensin mi?'))return;
+  const result=await client.rpc('lt_share_v18',{p_enable:enable});
+  if(result.error){toast(result.error.message);return;}
+  await fetchAccount();
+}
+async function memberList(user=null,status=null,edit=null){
+  const box=$('member-list'),err=$('members-error');
+  const result=await client.rpc('lt_manage_members_v18',{p_user:user,p_status:status,p_edit:edit});
+  if(result.error){err.textContent=result.error.message;err.hidden=false;return;}
+  err.hidden=true;
+  box.replaceChildren();
+  for(const member of result.data){
+    const row=makeEl('div','member-row');
+    row.append(makeEl('strong','member-label',member.username?member.username+' · '+member.email:member.email));
+    const select=makeEl('select');
+    select.setAttribute('aria-label','Üyelik durumu');
+    for(const [value,label] of [['pending','Bekliyor'],['approved','Onaylı'],['blocked','Engelli']]){
+      const option=makeEl('option','',label);option.value=value;select.append(option);
+    }
+    select.value=member.approval;
+    const label=makeEl('label','switch-label'),check=makeEl('input');
+    check.type='checkbox';check.checked=member.shared_editor;check.disabled=select.value!=='approved';
+    select.addEventListener('change',()=>{check.disabled=select.value!=='approved';if(check.disabled)check.checked=false;});
+    label.append(check,makeEl('span','','Ortak listeyi düzenleyebilir'));
+    const save=makeEl('button','btn outline','Kaydet');save.type='button';
+    save.onclick=async()=>{save.disabled=true;try{await memberList(member.user_id,select.value,check.checked)}finally{save.disabled=false}};
+    row.append(select,label,save);box.append(row);
+  }
+  if(!result.data.length)box.append(makeEl('p','muted','Henüz üye başvurusu yok.'));
+}
+function bindAccounts(){
+  $('show-shared').onclick=()=>switchScope('shared');
+  $('show-mine').onclick=()=>{if(account?.approval==='approved')switchScope('mine')};
+  $('signup-open').onclick=()=>{$('login-dialog').close();$('signup-status').hidden=true;$('signup-dialog').showModal()};
+  $('signup-form').addEventListener('submit',async e=>{
+    e.preventDefault();if(!client)return;
+    const button=$('signup-submit'),status=$('signup-status');if(button.disabled)return;
+    button.disabled=true;
+    try{
+      const {error}=await client.auth.signUp({
+        email:$('signup-email').value.trim(),password:$('signup-password').value,
+        options:{emailRedirectTo:getUrl('index.html',false)}
+      });
+      status.textContent=error?error.message:'E-posta kutunu kontrol et. Giriş yaptığında yönetici onay durumunu görebilirsin.';
+      if(!error)$('signup-password').value='';
+    }catch(err){status.textContent=err.message}
+    finally{status.hidden=false;button.disabled=false}
+  });
+  $('account-open').onclick=()=>{
+    $('account-username').value=account?.username||'';
+    $('account-error').hidden=true;$('account-dialog').showModal();
+  };
+  $('account-form').addEventListener('submit',async e=>{
+    e.preventDefault();const button=$('account-save'),err=$('account-error');if(button.disabled)return;
+    button.disabled=true;err.hidden=true;
+    try{
+      const result=await client.rpc('lt_account_v18',{p_username:$('account-username').value.trim()});
+      if(result.error)throw Error(result.error.code==='23505'?'Bu kullanıcı adı zaten kullanılıyor.':result.error.message);
+      account=result.data;accountUi();$('account-dialog').close();toast('Kullanıcı adı kaydedildi.');
+    }catch(ex){err.textContent=ex.message;err.hidden=false}
+    finally{button.disabled=false}
+  });
+  $('members-open').onclick=async()=>{
+    if(!account?.owner)return;
+    $('member-list').replaceChildren();$('members-error').hidden=true;$('members-dialog').showModal();
+    await memberList();
+  };
+  $('share-create').onclick=()=>sharePersonal(true);
+  $('share-disable').onclick=()=>sharePersonal(false);
+  $('own-obs-horizontal').onclick=()=>{if(account?.share_token)copy(obsUrl('horizontal',account.share_token))};
+  $('own-obs-vertical').onclick=()=>{if(account?.share_token)copy(obsUrl('vertical',account.share_token))};
+}
+function bindBatch(){
+  function preview(){
+    const input=$('batch-times').value;
+    if(!input.trim()){$('batch-preview').textContent='';return}
+    try{
+      const today=C.turkeyDate(now());
+      $('batch-preview').textContent=C.batchTargets(input,now()).map(t=>t.label+(t.day===today?' · Bugün':' · Yarın')).join('\n');
+    }catch(e){$('batch-preview').textContent=e.message}
+  }
+  $('batch-open').onclick=()=>{
+    if(!admin)return;
+    $('batch-error').hidden=true;preview();$('batch-dialog').showModal();
+  };
+  $('batch-display').addEventListener('change',()=>{$('batch-delay').hidden=$('batch-display').value!=='late'});
+  $('batch-times').addEventListener('input',preview);
+  $('batch-form').addEventListener('submit',async e=>{
+    e.preventDefault();const button=$('batch-submit'),error=$('batch-error');if(!admin||button.disabled)return;
+    button.disabled=true;error.hidden=true;
+    try{
+      const time=now(),targets=C.batchTargets($('batch-times').value,time);
+      const name=$('batch-name').value.trim();
+      if(!name||name.length>60)throw Error('Geçerli bir sayaç adı gir.');
+      let lead=null;
+      if($('batch-display').value==='late'){
+        const m=String($('batch-min').value),s=String($('batch-sec').value);
+        lead=Number(m)*60+Number(s);
+        if(!/^\d+$/.test(m)||!/^\d+$/.test(s)||Number(s)>59||lead<1||lead>86400)throw Error('Son gösterim süresini 1 saniye ile 24 saat arasında seç.');
+      }
+      const hold=holdValue('batch-hold');
+      const broadcast=$('batch-broadcast').checked;
+      if(demo){
+        const list=getDemoRows();
+        for(const t of targets){
+          list.push({id:crypto.randomUUID(),name:name.slice(0,57-t.label.length)+' · '+t.label,timer_mode:'clock',
+            created_at:new Date(time).toISOString(),started_at:new Date(time).toISOString(),version:1,state:'running',
+            end_at:t.iso,duration_seconds:t.duration,cycle_seconds:t.duration,broadcast,display_lead_seconds:lead,
+            finish_hold_seconds:hold,notify_start:false,notify_offsets:[]});
+        }
+        localStorage.setItem(demoKey,JSON.stringify(list));pullDemo();
+      }else{
+        const result=await client.rpc('lt_batch_v18',{p_list:scope,p_payload:{name,broadcast,
+          look:{display_lead_seconds:lead,finish_hold_seconds:hold}},p_targets:targets.map(t=>t.iso)});
+        if(result.error)throw Error(result.error.message);
+        await pull();
+      }
+      $('batch-times').value='';$('batch-dialog').close();toast(targets.length+' sayaç oluşturuldu.');
+    }catch(ex){error.textContent=ex.message;error.hidden=false}
+    finally{button.disabled=false}
+  });
+}
 function bindUi(){
+  bindAccounts();
+  bindBatch();
   $('order-open').onclick=openOrder;
   $('order-mode').addEventListener('change',renderOrder);
   $('order-form').addEventListener('submit',saveOrder);
@@ -576,7 +775,6 @@ function bindUi(){
     const msg='Mecay Timer ⏱️\nCanlı sayaçları takip et. Herkes için aynı süre, tek bağlantı.\n'+shareUrl();
     window.open('https://wa.me/?text='+encodeURIComponent(msg),'_blank','noopener,noreferrer');
   });
-  const obsUrl=layout=>{const u=new URL(getUrl('overlay.html'));u.searchParams.set('layout',layout);return u.href};
   $('copy-obs').addEventListener('click',()=>copy(obsUrl('horizontal')));
   $('open-obs').href=obsUrl('horizontal');
   $('copy-obs-vertical').addEventListener('click',()=>copy(obsUrl('vertical')));
@@ -588,18 +786,30 @@ function bindUi(){
     if(!client)return;
     const {error}=await client.auth.signOut({scope:'local'});
     if(error){toast('Çıkış yapılamadı: '+error.message);return}
-    sessionPresent=false;setAdmin(false);render();pull();
+    sessionPresent=false;account=null;switchScope('shared');
   };
   $('login-form').addEventListener('submit',async e=>{
     e.preventDefault();if(!client)return;
     const btn=$('login-submit'),err=$('login-error');btn.disabled=true;err.hidden=true;
     try{
-      const {error}=await client.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});
-      if(error)throw Error('E-posta veya şifre hatalı.');
-      sessionPresent=true;await pull();
-      if(!admin)await pull();
-      if(!admin){await client.auth.signOut({scope:'local'});throw Error('Bu hesap yönetici olarak yetkilendirilmemiş veya sunucu doğrulanamadı.')}
-      $('password').value='';$('login-dialog').close();toast('Yönetici girişi başarılı.');
+      const identifier=$('email').value.trim(),password=$('password').value;
+      if(identifier.includes('@')){
+        const {error}=await client.auth.signInWithPassword({email:identifier,password});
+        if(error)throw Error('Giriş başarısız. Bilgilerini ve e-posta doğrulamasını kontrol et.');
+      }else{
+        const response=await fetch(cfg.supabaseUrl+'/functions/v1/mecay-login',{
+          method:'POST',headers:{'Content-Type':'application/json',apikey:cfg.supabaseKey},
+          body:JSON.stringify({identifier,password}),cache:'no-store',redirect:'error'
+        });
+        if(!response.ok)throw Error('Kullanıcı adıyla giriş başarısız.');
+        const session=await response.json();
+        const {error}=await client.auth.setSession({access_token:session.access_token,refresh_token:session.refresh_token});
+        if(error)throw Error('Oturum açılamadı.');
+      }
+      sessionPresent=true;
+      await fetchAccount();switchScope('auto');
+      $('password').value='';$('login-dialog').close();
+      toast(account?.approval==='approved'?'Giriş yapıldı.':'Hesabın yönetici onayı bekliyor.');
     }catch(e){err.textContent=e.message;err.hidden=false}
     finally{btn.disabled=false}
   });
@@ -647,7 +857,7 @@ function bindUi(){
       }else duration=C.parseDuration($('hours').value,$('minutes').value,$('seconds').value);
       if(!duration)throw Error('1 saniye–24 saat arasında geçerli bir süre gir.');
       const maxOffset=mode==='clock'&&editing?.state==='idle'?86400:duration;
-      notifyOffsets=C.normalizeOffsets([...notificationOffsets,...($('notify-end').checked?[0]:[])],maxOffset);
+      notifyOffsets=scope==='mine'?[]:C.normalizeOffsets([...notificationOffsets,...($('notify-end').checked?[0]:[])],maxOffset);
     }catch(e){err.textContent=e.message;err.hidden=false;return}
     btn.disabled=true;err.hidden=true;
     const ok=await mutate(editing?'edit':'create',editing,{name,duration,mode,targetAt,broadcast:$('timer-broadcast').checked,start:mode==='clock'||$('start-now').checked,notifyStart:$('notify-start').checked,notifyOffsets,presentation},err);
@@ -672,7 +882,8 @@ if(!overlay)bindUi();
 if(demo){
   if(!overlay){$('demo-banner').hidden=false;$('dashboard').hidden=false;setAdmin(true)}
   pullDemo();window.addEventListener('storage',e=>{if(e.key===demoKey||e.key===demoOrderKey)pullDemo()});
-}else if(configured()){if(!overlay)$('login').disabled=true;initRemote().then(()=>{if(!overlay)$('login').disabled=!client})}
+}else if(configured()&&overlay)initOverlay();
+else if(configured()){if(!overlay)$('login').disabled=true;initRemote().then(()=>{if(!overlay)$('login').disabled=!client})}
 else if(!overlay){$('setup').hidden=false;$('login').hidden=true;connection('offline','Kurulum gerekli')}
 setInterval(render,100);
 })();
