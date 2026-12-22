@@ -5,6 +5,10 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
   const GRACE=15000;
+  const DAY=86400000;
+  function dailyEnd(anchor,now,hold){
+    return anchor+Math.max(0,Math.floor((now-anchor-hold)/DAY)+1)*DAY;
+  }
   function stateOf(timer,now){
     if(timer.state==='idle')return {status:'idle',left:timer.duration_seconds*1000,visible:false,progress:1};
     const total=(timer.cycle_seconds||timer.duration_seconds)*1000;
@@ -12,11 +16,13 @@
       const left=Math.max(0,Number(timer.paused_ms)||0);
       return {status:'paused',left,visible:left>0,progress:Math.min(1,left/total)};
     }
-    const end=Date.parse(timer.end_at);
-    if(!Number.isFinite(end))return {status:'idle',left:0,visible:false,progress:0};
-    const left=Math.max(0,end-now);
+    const anchor=Date.parse(timer.daily_repeat?(timer.daily_anchor||timer.end_at):timer.end_at);
+    if(!Number.isFinite(anchor))return {status:'idle',left:0,visible:false,progress:0};
     const grace=finishHold(timer)*1000;
-    return {status:left>0?'running':now<end+grace?'finished':'expired',left,visible:now<end+grace,progress:Math.min(1,left/total)};
+    const end=timer.daily_repeat?dailyEnd(anchor,now,grace):anchor;
+    const left=Math.max(0,end-now);
+    const cycle=timer.daily_repeat?Math.min(end===anchor?(timer.daily_first_cycle_seconds||total/1000)*1000:DAY,(displayLead(timer)||86400)*1000):total;
+    return {status:left>0?'running':now<end+grace?'finished':'expired',left,end,visible:now<end+grace,progress:Math.min(1,left/cycle)};
   }
   function finishHold(row){
     const value=row.finish_hold_seconds;
@@ -57,7 +63,7 @@
     const started=Date.parse(row.started_at)||created;
     const lead=displayLead(row);
     if(lead===null)return started;
-    const end=state.status==='paused'?started+(row.cycle_seconds||row.duration_seconds)*1000:Date.parse(row.end_at);
+    const end=state.status==='paused'?started+(row.cycle_seconds||row.duration_seconds)*1000:(state.end??Date.parse(row.end_at));
     return Number.isFinite(end)?Math.max(started,end-lead*1000):started;
   }
   function sortEntries(entries,ordering){
@@ -74,7 +80,11 @@
     return sortEntries(entries.filter(o=>o.state.visible&&!upcoming(o.row,o.state)),ordering);
   }
   const cleanColor=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)?value.toLowerCase():null;
-  const cleanFrame=value=>['standard','bold','double','glow'].includes(value)?value:'standard';
+  const FRAMES=Object.freeze({
+    standard:'İnce',bold:'Kalın',double:'Çift çizgi',glow:'Parıltı',
+    bronze:'Bronz',emerald:'Zümrüt',galaxy:'Galaksi',prism:'Prizma',diamond:'Elmas'
+  });
+  const cleanFrame=value=>Object.prototype.hasOwnProperty.call(FRAMES,value)?value:'standard';
   function applyLook(element,row,level){
     // The last-ten-seconds and finished states use the built-in alert theme.
     // Render-only override: preserve the user's saved colors and frame.
@@ -151,6 +161,7 @@
   }
   function milestoneLabel(sec){return sec===0?'Bitiş':format(sec*1000)+' kala'}
   function applyAction(row,action,now,p={}){
+    if(row.daily_repeat&&!['edit','broadcast'].includes(action))throw Error('Düzenli sayaç, kayıtlı saatinde otomatik çalışır.');
     const r={...row};
     const current=stateOf(r,now);
     if(action==='restart'){
@@ -188,5 +199,5 @@
     r.updated_at=new Date(now).toISOString();r.version=(r.version||0)+1;
     return r;
   }
-  return {GRACE,DELTAS,finishHold,batchTargets,displayLead,upcoming,listOrder,sortEntries,displayEntries,cleanColor,cleanFrame,applyLook,turkeyDate,clockTarget,exactDuration,ringProgress,RING_SVG,setRing,adjustRemaining,normalizeOffsets,milestoneLabel,stateOf,format,parseDuration,splitDuration,order,level,applyAction};
+  return {GRACE,DAY,FRAMES,DELTAS,finishHold,batchTargets,displayLead,upcoming,listOrder,sortEntries,displayEntries,cleanColor,cleanFrame,applyLook,turkeyDate,clockTarget,exactDuration,ringProgress,RING_SVG,setRing,adjustRemaining,normalizeOffsets,milestoneLabel,stateOf,format,parseDuration,splitDuration,order,level,applyAction};
 });

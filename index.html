@@ -23,15 +23,16 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="v14.css">
   <link rel="stylesheet" href="desktop-launch.css">
-  <link rel="stylesheet" href="timer-type.css?v=1.8.2">
-  <link rel="stylesheet" href="overlay-appearance.css?v=1.8.2">
-  <link rel="stylesheet" href="v17.css?v=1.8.2">
-  <link rel="stylesheet" href="v18.css?v=1.8.2">
+  <link rel="stylesheet" href="timer-type.css?v=1.9.0">
+  <link rel="stylesheet" href="overlay-appearance.css?v=1.9.0">
+  <link rel="stylesheet" href="v17.css?v=1.9.0">
+  <link rel="stylesheet" href="v18.css?v=1.9.0">
+  <link rel="stylesheet" href="v19.css?v=1.9.0">
   <script defer src="config.js"></script>
-  <script defer src="timer-core.js?v=1.8.2"></script>
-  <script defer src="app.js?v=1.8.2"></script>
+  <script defer src="timer-core.js?v=1.9.0"></script>
+  <script defer src="app.js?v=1.9.0"></script>
   <script defer src="push.js"></script>
-  <script defer src="desktop-launch.js?v=1.8.2"></script>
+  <script defer src="desktop-launch.js?v=1.9.0"></script>
 </head>
 <body>
   <header class="topbar">
@@ -95,7 +96,7 @@
           <button id="own-obs-vertical" class="btn outline" type="button" hidden>Dikey bağlantıyı kopyala</button>
         </div>
       </div>
-      <div class="section-heading"><h2 id="list-title">Aktif sayaçlar</h2><div class="list-actions"><span id="timer-count" class="muted"></span><button id="order-open" class="btn outline admin-only" type="button" hidden>Sıralama</button><button id="batch-open" class="btn outline admin-only" type="button" hidden>Toplu saat</button></div></div>
+      <div class="section-heading"><h2 id="list-title">Aktif sayaçlar</h2><div class="list-actions"><span id="timer-count" class="muted"></span><button id="order-open" class="btn outline admin-only" type="button" hidden>Sıralama</button><button id="batch-open" class="btn outline admin-only" type="button" hidden>Toplu saat</button><button id="daily-open" class="btn outline admin-only" type="button" hidden>Düzenli sayaç ekle</button></div></div>
       <div id="timer-list" class="timer-grid" aria-live="off"></div>
       <section id="upcoming-panel" class="list-section" hidden>
         <div class="section-heading"><h2>Yaklaşanlar</h2><span id="upcoming-count" class="muted"></span></div>
@@ -113,7 +114,7 @@
       </div>
       <div class="shortcuts admin-only" hidden><span class="icon gold-text" data-icon="keyboard"></span><div><strong>Klavye kısayolları</strong><span><kbd>1</kbd>–<kbd>9</kbd> Başlat / yeniden başlat <span class="dot-sep">·</span> <kbd>Shift</kbd> + <kbd>1</kbd>–<kbd>9</kbd> Duraklat / devam et</span></div><label class="switch-label"><input id="shortcuts-enabled" type="checkbox" checked><span class="switch"></span> Açık</label></div>
     </section>
-    <footer class="footer"><div><img src="assets/icon.svg" width="25" height="25" alt=""> <strong>Mecay Timer</strong><span class="muted">v1.8.2</span></div><span>Tek zaman. Herkes için.</span></footer>
+    <footer class="footer"><div><img src="assets/icon.svg" width="25" height="25" alt=""> <strong>Mecay Timer</strong><span class="muted">v1.9.0</span></div><span>Tek zaman. Herkes için.</span></footer>
   </main>
   <dialog id="login-dialog">
     <form id="login-form">
@@ -151,13 +152,36 @@
       <div id="member-list" class="member-list"></div>
     </div>
   </dialog>
+  <template id="look-template">
+    <div class="look-editor">
+      <div class="look-colors">
+        <label class="field">Renk paleti<select data-look="palette">
+          <option value="">Palet seç</option><option value="default">Varsayılan</option><option value="gold">Altın</option>
+          <option value="emerald">Zümrüt</option><option value="violet">Ametist</option><option value="ice">Buz mavisi</option><option value="ruby">Yakut</option>
+        </select></label>
+        <label class="field">Yazı rengi<input data-look="text" type="color"></label>
+        <label class="field">Çerçeve rengi<input data-look="color" type="color"></label>
+      </div>
+      <fieldset class="frame-picker">
+        <legend>Çerçeve seç</legend>
+        <div class="frame-grid" data-look="frames"></div>
+      </fieldset>
+      <div class="look-grid">
+        <label class="field">Önizleme<select data-look="mode"><option value="mobile">Mobil</option><option value="obs">OBS</option></select></label>
+        <label class="field">Uyarı önizlemesi<select data-look="warning"><option value="normal">Normal</option><option value="urgent">Son 10 saniye</option></select></label>
+      </div>
+      <div class="look-preview" data-look="preview" aria-hidden="true"></div>
+      <button data-look="reset" type="button" class="btn ghost look-reset">Varsayılan görünüme dön</button>
+    </div>
+  </template>
   <dialog id="batch-dialog">
     <form id="batch-form">
       <div class="dialog-scroll">
-      <div class="dialog-head"><h2>Toplu saat ekle</h2><button class="btn icon-btn" type="button" data-close="batch-dialog" aria-label="Kapat">×</button></div>
+      <div class="dialog-head"><h2 id="batch-title">Toplu saat ekle</h2><button class="btn icon-btn" type="button" data-close="batch-dialog" aria-label="Kapat">×</button></div>
       <label class="field">Sayaç adı<input id="batch-name" required maxlength="60"></label>
       <label class="field">Bitiş saatleri (TSİ)<textarea id="batch-times" rows="3" required maxlength="300" placeholder="19:00 21:00 23:00"></textarea></label>
-      <p class="muted">Her saat bir sayaç olur. Bugün geçmiş olan saat yarına alınır.</p>
+      <label class="check-panel switch-label daily-toggle"><input id="batch-daily" type="checkbox"><span class="switch"></span><span><strong>Her gün tekrarla</strong><small>Her saat ayrı bir sayaç olarak, her gün aynı saatte tamamlanır.</small></span></label>
+      <p class="muted">İlk tur, girilen saatin bir sonraki gerçekleşmesinde biter.</p>
       <p id="batch-preview" class="batch-preview" role="status"></p>
       <label class="field">Gösterim<select id="batch-display"><option value="now">Hemen göster</option><option value="late">Son süre kala göster</option></select></label>
       <div class="look-grid" id="batch-delay" hidden>
@@ -165,6 +189,7 @@
         <label class="field">Saniye<input id="batch-sec" type="number" min="0" max="59" value="0"></label>
       </div>
       <label class="field">Bittikten sonra listede kalma (sn)<input id="batch-hold" type="number" min="0" max="300" value="15" required></label>
+      <div id="batch-look"></div>
       <label class="switch-label"><input id="batch-broadcast" type="checkbox" checked><span class="switch"></span> OBS yayınına al</label>
       </div>
       <div class="dialog-footer"><p id="batch-error" class="form-error" role="alert" hidden></p>
@@ -210,19 +235,9 @@
           <label class="field">Dakika<input id="display-min" type="number" min="0" max="1440" step="1" inputmode="numeric" disabled></label>
           <label class="field">Saniye<input id="display-sec" type="number" min="0" max="59" step="1" inputmode="numeric" disabled></label>
         </div>
-        <div class="look-grid">
-          <label class="field">Renk paleti<select id="look-palette">
-            <option value="">Palet seç</option><option value="default">Varsayılan</option><option value="gold">Altın</option>
-            <option value="emerald">Zümrüt</option><option value="violet">Ametist</option><option value="ice">Buz mavisi</option><option value="ruby">Yakut</option>
-          </select></label>
-          <label class="field">Çerçeve<select id="frame-style"><option value="standard">İnce</option><option value="bold">Kalın</option><option value="double">Çift çizgi</option><option value="glow">Parıltı</option></select></label>
-          <label class="field">Yazı rengi<input id="text-color" type="color" value="#fcfaf5"></label>
-          <label class="field">Çerçeve rengi<input id="frame-color" type="color" value="#e7b75f"></label>
-        </div>
-        <button id="look-reset" type="button" class="btn ghost look-reset">Varsayılan renklere dön</button>
+        <div id="timer-look"></div>
         <label class="field">Bittikten sonra listede kalma (sn)<input id="finish-hold" type="number" min="0" max="300" value="15" required></label>
-        <label class="field">Önizleme<select id="preview-mode"><option value="mobile">Mobil</option><option value="obs">OBS</option></select></label>
-        <div id="look-preview" class="look-preview" aria-hidden="true"></div>
+
       </fieldset>
       <fieldset id="timer-notifications-form" class="notify-fieldset">
         <legend><span class="icon" data-icon="bell"></span> Bildirim zamanları</legend>
