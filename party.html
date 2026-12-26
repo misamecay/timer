@@ -7,12 +7,12 @@
 <title>Party Kasası · Mecay Timer</title>
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="party.css?v=2.3.0">
+<link rel="stylesheet" href="party.css?v=2.4.0">
 <script defer src="config.js"></script>
-<script defer src="party.js?v=2.3.0"></script>
+<script defer src="party.js?v=2.4.0"></script>
 </head>
 <body class="party-page">
-<header class="topbar"><nav class="shell pk-nav"><a class="brand" href="./"><img src="assets/icon.svg" width="36" height="36" alt=""><span>MECAY <b>TIMER</b></span></a><div><a class="btn ghost" href="./">Sayaçlar</a><button class="btn outline" id="pk-my-open" hidden>Payım</button><button class="btn ghost" id="pk-signout" hidden>Çıkış yap</button></div></nav></header>
+<header class="topbar"><nav class="shell pk-nav"><a class="brand" href="./"><img src="assets/icon.svg" width="36" height="36" alt=""><span>MECAY <b>TIMER</b></span></a><div><a class="btn ghost" href="./">Sayaçlar</a><button class="btn outline" id="pk-member-open" hidden>Party’m</button><button class="btn outline" id="pk-my-open" hidden>Payım</button><button class="btn ghost" id="pk-signout" hidden>Çıkış yap</button></div></nav></header>
 <main class="shell pk-main">
   <div class="pk-title"><h1>Party Kasası<span class="gold-text">.</span></h1><p class="muted" id="pk-status" role="status">Bağlanıyor…</p></div>
   <section id="pk-auth" class="pk-panel" hidden>
@@ -26,7 +26,11 @@
   <section id="pk-mine" class="pk-panel pk-my-panel" hidden>
     <div><h2>Benim payım</h2><p id="pk-my-name" class="muted"></p></div>
     <strong id="pk-my-due">0</strong>
-    <button id="pk-my-edit" class="btn outline" type="button">Oyun adını bağla</button>
+    <button id="pk-my-edit" class="btn gold" type="button">Oyun nickini bağla</button>
+  </section>
+  <section id="pk-member" class="pk-panel pk-member" hidden>
+    <div class="pk-dialog-title"><h2>Party’m</h2><button class="btn ghost" type="button" id="pk-member-close">Gizle</button></div>
+    <div id="pk-member-list"></div>
   </section>
   <section id="pk-access" class="pk-panel pk-access" hidden>
     <label class="field">Kasa<select id="pk-box"></select></label>
