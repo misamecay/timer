@@ -1,0 +1,12 @@
+/* Scoped administration controls for v1.5. */
+.obs-link-group{display:grid;grid-template-columns:auto auto;gap:5px;align-items:center}
+.obs-link-group>span{grid-column:1/-1;font-size:10px;letter-spacing:1px;color:var(--gold);font-weight:750}
+.obs-link-group .btn{padding:10px}
+#timer-mode{width:100%;background:#121216;border:1px solid #3e3e45;border-radius:10px;padding:12px;color:var(--text);font:inherit}
+#timer-mode:focus{border-color:var(--gold);outline:none}
+.clock-fields{display:grid;gap:10px}
+.clock-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.clock-inputs input{min-height:46px;color-scheme:dark;font-variant-numeric:tabular-nums}
+.clock-preview{padding:10px 12px;margin:0;font-size:13px;color:var(--gold-hi);background:#211d18;border:1px solid #5b4931;border-radius:9px;overflow-wrap:anywhere}
+#clock-restart-dialog form{display:flex;flex-direction:column;gap:14px}
+@media(max-width:400px){.clock-inputs{grid-template-columns:1fr}.obs-link-group{flex:1 1 100%;grid-template-columns:1fr 1fr}.obs-link-group .btn{min-height:43px}}

@@ -1,0 +1,44 @@
+/* All display surfaces use the built-in alert palette for urgent and finished cards. */
+body .timer-card[data-frame]:is(.urgent,.done) {
+  --obs-accent:#f05b70;
+  --obs-bright:#ff9aa6;
+  --obs-shade:#a03a45;
+  border-color:#f05b70;
+}
+body .timer-card[data-frame]:is(.urgent,.done)::before {
+  background:linear-gradient(90deg,transparent,#ff8190,transparent);
+}
+body .timer-card[data-frame]:is(.urgent,.done) .timer-time,
+body .timer-card[data-frame]:is(.urgent,.done) .timer-name,
+body .timer-card[data-frame]:is(.urgent,.done) .mark { color:#ff9aa6; }
+body .timer-card[data-frame]:is(.urgent,.done) .timer-meta,
+body .timer-card[data-frame]:is(.urgent,.done) .timer-notifications { color:#efadb6; }
+body .timer-card[data-frame]:is(.urgent,.done) .progress-bar { background:linear-gradient(90deg,#d53550,#ff8190); }
+body .timer-card[data-frame]:is(.urgent,.done) .mark,
+body .timer-card[data-frame]:is(.urgent,.done) .obs-ring-inner {
+  background:#3d1b27;
+  border-color:#e95568;
+  color:#ff9aa6;
+}
+body .timer-card[data-frame]:is(.urgent,.done) .obs-arc-track { stroke:#633947; }
+.account-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 16px}
+.account-nav .btn{min-height:40px;font-size:13px}
+.member-list{display:grid;gap:8px;max-height:42vh;overflow:auto}
+.member-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px;background:#202025;border-radius:8px}
+.member-label{flex:1 1 100%;overflow-wrap:anywhere}
+.member-row select,#batch-times{background:#131316;color:var(--text);border:1px solid #45424a;border-radius:8px;padding:8px}
+.batch-preview{white-space:pre-line;max-height:150px;overflow:auto;color:var(--gold-hi)}
+.obs-links-note{margin:6px 0 0;font-size:12px;color:var(--muted)}
+
+@media(max-width:550px){.list-actions{flex-wrap:wrap;justify-content:flex-end}.account-nav .btn{min-height:44px}}
+#timer-dialog,#batch-dialog{padding:0;overflow:hidden;max-width:calc(100vw - 24px)}
+#timer-form,#batch-form{
+  display:grid;grid-template-rows:minmax(0,1fr) auto;gap:0;
+  max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 28px);
+}
+.dialog-scroll{overflow-y:auto;overscroll-behavior:contain;min-height:0;min-width:0;padding:20px;display:flex;flex-direction:column;gap:14px}
+.dialog-scroll>*{flex-shrink:0}
+.dialog-footer{padding:10px 20px 16px;background:#1c1c21;border-top:1px solid #3a3840}
+.dialog-footer .form-error{margin:0 0 8px}
+
+.account-nav .btn[aria-pressed="true"]{border-color:#e7b75f;color:var(--gold-hi);background:#322818}

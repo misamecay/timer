@@ -82,7 +82,8 @@
   const cleanColor=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)?value.toLowerCase():null;
   const FRAMES=Object.freeze({
     standard:'İnce',bold:'Kalın',double:'Çift çizgi',glow:'Parıltı',
-    bronze:'Bronz',emerald:'Zümrüt',galaxy:'Galaksi',prism:'Prizma',diamond:'Elmas'
+    bronze:'Bronz',emerald:'Zümrüt',galaxy:'Galaksi',prism:'Prizma',diamond:'Elmas',
+    aurora:'Kuzey Işıkları',comet:'Kuyruklu Yıldız',circuit:'Devre',ocean:'Gelgit',eclipse:'Tutulma',ember:'Kor'
   });
   const cleanFrame=value=>Object.prototype.hasOwnProperty.call(FRAMES,value)?value:'standard';
   function applyLook(element,row,level){

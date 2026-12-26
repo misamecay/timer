@@ -443,6 +443,7 @@ function refreshClockPreview(dateId,timeId,previewId){
 }
 function syncTimerMode(){
   const isClock=$('timer-mode').value==='clock',newClock=isClock&&!editing;
+  $('desktop-shortcut-note').hidden=isClock;
   $('duration-fields').hidden=isClock;$('duration-presets').hidden=isClock;
   for(const id of ['hours','minutes','seconds'])$(id).disabled=isClock;
   $('timer-mode').disabled=!!editing?.daily_repeat;

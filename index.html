@@ -23,16 +23,18 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="v14.css">
   <link rel="stylesheet" href="desktop-launch.css">
-  <link rel="stylesheet" href="timer-type.css?v=1.9.0">
-  <link rel="stylesheet" href="overlay-appearance.css?v=1.9.0">
-  <link rel="stylesheet" href="v17.css?v=1.9.0">
-  <link rel="stylesheet" href="v18.css?v=1.9.0">
-  <link rel="stylesheet" href="v19.css?v=1.9.0">
+  <link rel="stylesheet" href="timer-type.css?v=2.0.0">
+  <link rel="stylesheet" href="overlay-appearance.css?v=2.0.0">
+  <link rel="stylesheet" href="v17.css?v=2.0.0">
+  <link rel="stylesheet" href="v18.css?v=2.0.0">
+  <link rel="stylesheet" href="v19.css?v=2.0.0">
+  <link rel="stylesheet" href="v20.css?v=2.0.0">
+  <script src="version-choice.js?v=2.0.0"></script>
   <script defer src="config.js"></script>
-  <script defer src="timer-core.js?v=1.9.0"></script>
-  <script defer src="app.js?v=1.9.0"></script>
+  <script defer src="timer-core.js?v=2.0.0"></script>
+  <script defer src="app.js?v=2.0.0"></script>
   <script defer src="push.js"></script>
-  <script defer src="desktop-launch.js?v=1.9.0"></script>
+  <script defer src="desktop-launch.js?v=2.0.0"></script>
 </head>
 <body>
   <header class="topbar">
@@ -43,6 +45,7 @@
       </a>
       <div class="nav-right">
         <a class="btn outline download-tab" href="desktop.html">İndir</a>
+        <a class="btn ghost versions-link" href="surumler.html">Sürümler</a>
         <span class="connection" id="connection" role="status"><i></i><span id="connection-text">Bağlanıyor</span></span>
         <button class="btn ghost" id="share" title="WhatsApp ile paylaş"><span class="icon" data-icon="share"></span><span class="nav-label">Paylaş</span></button>
         <button class="btn ghost notification-button" id="notification-button" aria-label="Bildirim ayarları" title="Bildirim ayarları"><span class="icon" data-icon="bell"></span><span class="nav-label">Bildirim</span></button>
@@ -114,7 +117,7 @@
       </div>
       <div class="shortcuts admin-only" hidden><span class="icon gold-text" data-icon="keyboard"></span><div><strong>Klavye kısayolları</strong><span><kbd>1</kbd>–<kbd>9</kbd> Başlat / yeniden başlat <span class="dot-sep">·</span> <kbd>Shift</kbd> + <kbd>1</kbd>–<kbd>9</kbd> Duraklat / devam et</span></div><label class="switch-label"><input id="shortcuts-enabled" type="checkbox" checked><span class="switch"></span> Açık</label></div>
     </section>
-    <footer class="footer"><div><img src="assets/icon.svg" width="25" height="25" alt=""> <strong>Mecay Timer</strong><span class="muted">v1.9.0</span></div><span>Tek zaman. Herkes için.</span></footer>
+    <footer class="footer"><div><img src="assets/icon.svg" width="25" height="25" alt=""> <strong>Mecay Timer</strong><span class="muted">v2.0.0</span></div><span>Tek zaman. Herkes için.</span></footer>
   </main>
   <dialog id="login-dialog">
     <form id="login-form">
@@ -236,6 +239,11 @@
           <label class="field">Saniye<input id="display-sec" type="number" min="0" max="59" step="1" inputmode="numeric" disabled></label>
         </div>
         <div id="timer-look"></div>
+        <div id="desktop-shortcut-note" class="shortcut-note">
+          <strong>Oyun üstü kısayol</strong>
+          <small>Windows’ta tek tuş, kombo veya fare ile süre sayaçlarını yeniden başlat.</small>
+          <a class="btn outline" href="mecaytimer://manage">Windows yönetimini aç</a>
+        </div>
         <label class="field">Bittikten sonra listede kalma (sn)<input id="finish-hold" type="number" min="0" max="300" value="15" required></label>
 
       </fieldset>
