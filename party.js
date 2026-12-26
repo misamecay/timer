@@ -252,18 +252,57 @@ function saleValues(gross,commission,players){
   const fee=(price*BigInt(bps)+5000n)/10000n,net=price-fee;
   return {fee,net,bps,share:net/BigInt(players.length),extra:net%BigInt(players.length)};
 }
-function editParty(party){
+async function editParty(party){
   const catalog=activePlayers();
   if(!catalog.length&&!party){catalogDialog('player','Önce kataloğa en az bir oyuncu ekle.');return;}
+  const scope=box,login=account;
   const title=input('party-name',party?.name||'');
   const pick=checks(data.catalog.filter(c=>c.kind==='player'),party?.players,party?.players);
   const controls=party?[node('h3','Party üyeleri'),pick.host]:[labeled('Party adı',title),node('h3','Oyuncuları seç'),pick.host];
-  show(party?'Party üyelerini düzenle':'Party kur',controls,async()=>{
+  const accounts=node('div',null,'pk-form');
+  const linksByPlayer=new Map(),choices=new Map(),selectedAccounts=new Map();
+  const renderAccounts=()=>{
+    accounts.replaceChildren();choices.clear();
+    for(const player of pick.values()){
+      const matches=linksByPlayer.get(player)||[];
+      if(!matches.length)continue;
+      const approved=matches.find(row=>row.approved);
+      if(approved){
+        accounts.append(node('small',approved.player+' · '+(approved.site_name||approved.code)+' bağlı','muted'));
+        continue;
+      }
+      if(matches.length===1&&matches[0].user_id===login){
+        accounts.append(node('small',matches[0].player+' · Kendi hesabın kaydederken bağlanır.','muted'));
+        continue;
+      }
+      const select=node('select');
+      select.append(new Option('Hesap bağlamadan ekle',''));
+      for(const match of matches)select.append(new Option((match.site_name||'Site hesabı')+' · '+match.code,match.user_id));
+      select.value=selectedAccounts.get(player)||'';
+      select.onchange=()=>selectedAccounts.set(player,select.value);
+      choices.set(player,select);
+      accounts.append(labeled(matches[0].player+' · Windows için site hesabı',select));
+    }
+  };
+  pick.host.addEventListener('change',renderAccounts);
+  show(party?'Party üyelerini düzenle':'Party kur',[...controls,accounts],async()=>{
     const players=pick.values();
     if(!players.length)throw Error('En az bir oyuncu seç.');
-    if(party)await write('party_members',{id:party.id,players});
-    else {const result=await write('party_create',{name:title.value,players});selected=result.id;}
+    if(box!==scope||account!==login)throw Error('Kasa değişti. Formu yeniden aç.');
+    const links=Array.from(choices).filter(([,select])=>select.value)
+      .map(([player_id,select])=>({player_id,user_id:select.value}));
+    if(party)await write('party_members',{id:party.id,players,links},scope);
+    else {const result=await write('party_create',{name:title.value,players,links},scope);selected=result.id;}
   });
+  try{
+    const result=await rpc('lt_pk_links_v23',{p_box:scope});
+    if(!accounts.isConnected||box!==scope||account!==login)return;
+    for(const row of result.links){
+      const list=linksByPlayer.get(row.player_id)||[];
+      list.push(row);linksByPlayer.set(row.player_id,list);
+    }
+    renderAccounts();
+  }catch(error){if(accounts.isConnected&&box===scope&&account===login)accounts.textContent=error.message;}
 }
 function catalogDialog(kind,message=''){
   const rows=data.catalog.filter(c=>c.kind===kind);
@@ -624,7 +663,7 @@ async function showMyShare(){
     const result=await rpc('lt_pk_my_link_state_v253');
     if(login!==account)return;
     $('pk-my-due').textContent=format(result.due)+' alacak';
-    const state=result.approved?(result.active?'Aktif party var':'Onaylı · aktif party bekleniyor'):'Kasa yöneticisi onayı bekleniyor';
+    const state=result.approved?(result.active?'Aktif party var':'Onaylı · aktif party bekleniyor'):'Kasa yöneticisi kadroda site hesabını seçmeli';
     $('pk-my-name').textContent=(result.nickname?result.nickname+' · '+state:'Oyun adı henüz bağlı değil')+' · Hesap kodu '+result.code;
     $('pk-my-edit').disabled=false;
     $('pk-my-edit').textContent=result.nickname?'Oyun nickini düzenle':'Oyun nickini bağla';
@@ -633,7 +672,7 @@ async function showMyShare(){
       const entries=(result.shares||[]).map(row=>node('p',row.box+' · Alacak '+format(row.due)+' · Ödenen '+format(row.paid),'muted'));
       const empty=node('p','Onaylanmış kasa eşleşmesi yok. Alacak 0.','muted');
       show('Oyun nickini bağla',[labeled('Oyundaki karakter adı',value),
-        node('p','Kasa yöneticisine site kullanıcı adını veya '+result.code+' hesap kodunu ilet.','muted'),...(entries.length?entries:[empty])],async()=>{
+        node('p','Kasa yöneticisine site kullanıcı adını veya '+result.code+' hesap kodunu ilet. Yönetici kadroyu kaydederken hesabını seçebilir.','muted'),...(entries.length?entries:[empty])],async()=>{
         await rpc('lt_pk_my_link_state_v253',{p_nickname:value.value});await showMyShare();
       });
     };
@@ -716,9 +755,12 @@ function render(){
   $('pk-metrics').replaceChildren(...[['Toplam net satış',netSales],['Aktarılacak',pending],['Açık alacak',dues]].map(([title,value])=>{
     const tile=node('div',null,'pk-metric');tile.append(node('span',title),node('strong',format(value)));return tile;
   }));
+  const deleted=data.parties.filter(p=>p.deleted_at);
+  $('pk-deleted-panel').hidden=!deleted.length;
   for(const [host,rows,empty] of [
-    [$('pk-active'),data.parties.filter(p=>!p.ended_at),'Aktif party yok.'],
-    [$('pk-old'),data.parties.filter(p=>p.ended_at),'Geçmiş party yok.']
+    [$('pk-active'),data.parties.filter(p=>!p.ended_at&&!p.deleted_at),'Aktif party yok.'],
+    [$('pk-old'),data.parties.filter(p=>p.ended_at&&!p.deleted_at),'Geçmiş party yok.'],
+    [$('pk-deleted'),deleted,'Silinen party yok.']
   ]){
     host.replaceChildren();
     for(const row of rows){
@@ -731,19 +773,30 @@ function render(){
   const panel=$('pk-party');panel.replaceChildren();
   if(party){
     panel.append(node('h2',party.name),node('p',party.players.map(nameOf).join(' · '),'pk-copy muted'));
-    if(!party.ended_at){
+    const deleteParty=()=>show('Party’yi sil',[
+      node('p',party.name+' listeden kaldırılır. İtemler, alacaklar ve ödeme kayıtları saklanır.'),
+      node('p','Silinen party’ler bölümünden geri yükleyebilirsin.','muted')
+    ],async()=>{await write('party_delete',{id:party.id});selected='';},'Party’yi sil');
+    if(party.deleted_at){
+      const actions=node('div',null,'pk-actions');
+      actions.append(button('Kapanış özeti',()=>showClosingSummary(party.id)),
+        button('Geri yükle',()=>confirmAction('Party’yi geri yükle',
+          'Party geçmiş listesine taşınacak.',async()=>{await write('party_restore',{id:party.id});$('pk-old-panel').open=true;}),'gold'));
+      panel.append(actions);
+    }else if(!party.ended_at){
       const actions=node('div',null,'pk-actions pk-row');
       actions.append(button('İtem ekle',()=>addDrop(party),'gold'),button('Oyuncular',()=>editParty(party)),
         button('OBS ayarları',()=>obs(party)),button('Party’yi bitir',()=>show('Party’yi bitir',[
           node('p','Kapanış özeti açılır. Kalan itemleri geçmiş party’den yönetebilirsin.')
         ],async()=>{await write('party_end',{id:party.id});selected=party.id;$('pk-old-panel').open=true;},'Party’yi bitir',
-          ()=>showClosingSummary(party.id)),'ghost'));
+          ()=>showClosingSummary(party.id)),'ghost'),button('Party’yi sil',deleteParty,'danger'));
       panel.append(actions);
     }else{
       const actions=node('div',null,'pk-actions');
       actions.append(button('Kapanış özeti',()=>showClosingSummary(party.id),'gold'),
         button('Party’yi yeniden aç',()=>confirmAction('Party’yi yeniden aç',
-          'Party aktif listeye döner. OBS paylaşımını ayrıca açabilirsin.',()=>write('party_reopen',{id:party.id}))));
+          'Party aktif listeye döner. OBS paylaşımını ayrıca açabilirsin.',()=>write('party_reopen',{id:party.id}))),
+        button('Party’yi sil',deleteParty,'danger'));
       panel.append(actions);
     }
     const originalDrops=data.drops.filter(d=>d.party_id===party.id);
@@ -762,13 +815,15 @@ function render(){
       if(drop.note)label.append(node('p',drop.note,'pk-drop-note'));
       title.append(catalogIcon(art),label);
       actions.append(node('span',drop.transferred_at?'Aktarıldı':drop.sold_at?'Satıldı':drop.ask_price?'Satışta':'Bekliyor','pk-status-chip'));
-      if(!drop.transferred_at){
+      if(!party.deleted_at&&!drop.transferred_at){
         if(!drop.sold_at)actions.append(button(drop.ask_price?'Pazarı düzenle':'Pazara koy',()=>listing(drop)));
         actions.append(button(drop.sold_at?'Satışı düzenle':'Satıldı',()=>sell(drop)));
         if(drop.sold_at)actions.append(button('Oyunculara aktar',()=>transfer(drop),'gold'));
       }
-      if(!drop.sold_at)actions.append(button('Sil',()=>removeDrop(drop),'ghost'));
-      actions.append(button("İşlemler",()=>dropOptions(drop),"ghost"));
+      if(!party.deleted_at){
+        if(!drop.sold_at)actions.append(button('Sil',()=>removeDrop(drop),'ghost'));
+        actions.append(button('İşlemler',()=>dropOptions(drop),'ghost'));
+      }
       row.append(title,actions);panel.append(row);
     }
     if(!drops.length)panel.append(node('p','Bu party’ye henüz item eklenmedi.','muted'));
@@ -777,7 +832,7 @@ function render(){
     panel.append(node('h3','Party payları'),node('p','Beklenen tutar satıştaki ilanlara ve %15 tahmini komisyona göre hesaplanır.','muted'),shareList);
     renderShares(party,shareList);
     const removed=(data.removed||[]).filter(d=>d.party_id===party.id);
-    if(removed.length){
+    if(removed.length&&!party.deleted_at){
       const pocket=node('details');pocket.append(node('summary','Kaldırılan itemler'));
       for(const item of removed){
         const row=node('div',null,'pk-row');row.append(node('span',item.item_name),
