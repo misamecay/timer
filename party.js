@@ -6,7 +6,12 @@ const number=new Intl.NumberFormat('tr-TR');
 const format=value=>number.format(BigInt(value||0));
 const sections={party:'Party üyeleri',items:'Düşen itemler',prices:'Satış fiyatları',total:'Toplam net satış',receivables:'Oyuncu alacakları'};
 const features={party:true,items:true,prices:false,total:false,receivables:false};
-const rarityColors=[['Sıradan','#D9D4CA'],['Sıra dışı','#7FD36B'],['Nadir','#5AA8F0'],['Destansı','#AA78F0'],['Efsanevi','#F0923A'],['Eşsiz','#EF4B4B']];
+const itemTypes=[['weapon','Silahlar'],['armor','Zırhlar'],['necklace','Kolyeler'],['bracelet','Bilezikler'],
+  ['earrings','Küpeler'],['boots','Ayakkabılar'],['other','Diğer']];
+const rarities={normal:['Belirtilmedi',''],common:['Sıradan','#E8E1D1'],uncommon:['Sıra dışı','#A2E78F'],
+  rare:['Nadir','#8CCBFF'],epic:['Destansı','#D3ACFF'],legendary:['Efsanevi','#FFBE7A'],unique:['Eşsiz','#FF969D']};
+const priceDigits=value=>value.replace(/[^0-9]/g,'');
+const priceGroups=value=>value.replace(/\B(?=(\d{3})+(?!\d))/g,'.');
 const itemShareStates={waiting:'Fiyat bekliyor',expected:'Beklenen',pending:'Aktarılacak',due:'Alacak',paid:'Ödendi'};
 const EMPTY={catalog:[],parties:[],drops:[],removed:[],balances:[],payments:[]};
 function node(tag,text,cls){
@@ -18,6 +23,21 @@ function node(tag,text,cls){
 function itemColor(el,value){
   if(/^#[0-9A-F]{6}$/i.test(value||''))el.style.color=value;
   return el;
+}
+function rarityInk(item){return rarities[item?.rarity]?.[1]||'';}
+function groupedItems(host,entries,makeRow){
+  for(const [kind,label] of itemTypes){
+    const rows=entries.filter(item=>(item.item_type||'other')===kind);
+    if(!rows.length)continue;
+    const group=node('section',null,'pk-item-group');
+    group.append(node('h3',label,'pk-item-group-title'),...rows.map(makeRow));host.append(group);
+  }
+}
+function partyMoneyBar(values){
+  const bar=node('div',null,'pk-party-money');
+  bar.append(node('span','Beklenen '+format(values?.expected)),
+    node('strong','Kazanç '+format(values?.earned)));
+  return bar;
 }
 function dropState(drop){return drop.sold_at?'sold':drop.ask_price?'listed':'waiting';}
 const stateOrder={waiting:0,listed:1,sold:2};
@@ -143,6 +163,30 @@ function labeled(text,input){
 function input(name,value='',type='text',max=80){
   const el=node('input');el.name=name;el.type=type;el.value=value;el.maxLength=max;el.required=true;return el;
 }
+function moneyInput(name,value=''){
+  const field=input(name,priceGroups(priceDigits(String(value))),'text',15);field.inputMode='numeric';
+  let previous=field.value;
+  const formatInput=()=>{
+    const start=field.selectionStart??field.value.length;
+    if(/[^0-9.\s]/.test(field.value)){field.value=previous;field.setSelectionRange(Math.min(start,previous.length),Math.min(start,previous.length));return;}
+    const digits=priceDigits(field.value).slice(0,12);
+    const count=priceDigits(field.value.slice(0,start)).length;
+    field.value=priceGroups(digits);previous=field.value;
+    let caret=0,seen=0;
+    while(caret<field.value.length&&seen<count){if(field.value[caret]!=='.')seen++;caret++;}
+    field.setSelectionRange(caret,caret);
+  };
+  field.addEventListener('input',event=>{if(!event.isComposing)formatInput();});
+  field.addEventListener('compositionend',formatInput);
+  field.addEventListener('beforeinput',event=>{
+    let pos=field.selectionStart;
+    if(pos!==field.selectionEnd)return;
+    const backwards=event.inputType==='deleteContentBackward'&&field.value[pos-1]==='.';
+    const forwards=event.inputType==='deleteContentForward'&&field.value[pos]==='.';
+    if(backwards||forwards)field.setSelectionRange(backwards?pos-2:pos,backwards?pos:pos+2);
+  });
+  return field;
+}
 function choice(name,options){
   const el=node('select');el.name=name;el.required=true;
   for(const [value,text] of options){const item=node('option',text);item.value=value;el.append(item);}
@@ -224,22 +268,25 @@ function editParty(party){
 function catalogDialog(kind,message=''){
   const rows=data.catalog.filter(c=>c.kind===kind);
   const list=node('div',null,'pk-list');
-  for(const entry of rows){
+  function catalogRow(entry){
     const line=node('div',null,'pk-row');
     const label=node('span',null,'pk-item-label');
     if(kind==='item')label.append(catalogIcon(entry));
-    label.append(itemColor(node('span',entry.name+(entry.archived?' · Arşivde':'')),entry.label_color));line.append(label);
+    label.append(itemColor(node('span',entry.name+(entry.archived?' · Arşivde':'')),rarityInk(entry)));line.append(label);
     const actions=node('div',null,'pk-actions');
     actions.append(button(entry.archived?'Geri getir / düzenle':'Düzenle',()=>catalogEdit(kind,entry)));
     if(!entry.archived)actions.append(button('Kaldır',()=>show('Katalogdan kaldır',[
       node('p',entry.name+' seçim listelerinden kalkar. Geçmiş kayıtlarda adı ve alacağı korunur.')
     ],()=>write('catalog_archive',{id:entry.id}),'Kaldır'),'ghost'));
-    line.append(actions);list.append(line);
+    line.append(actions);return line;
   }
+  if(kind==='item')groupedItems(list,rows,catalogRow);
+  else list.append(...rows.map(catalogRow));
   if(!rows.length)listEmpty(list,'Bu katalog henüz boş.');
-  show(kind==='player'?'Oyuncu kataloğu':'İtem kataloğu',[
-    ...(message?[node('p',message,'muted')]:[]),button(kind==='player'?'Oyuncu ekle':'İtem ekle',()=>catalogEdit(kind,null),'gold'),list
-  ],null);
+  const actions=node('div',null,'pk-actions');
+  actions.append(button(kind==='player'?'Oyuncu ekle':'İtem ekle',()=>catalogEdit(kind,null),'gold'));
+  if(kind==='item')actions.append(button('Toplu item ekle',()=>bulkItems()));
+  show(kind==='player'?'Oyuncu kataloğu':'İtem kataloğu',[...(message?[node('p',message,'muted')]:[]),actions,list],null);
   if(kind==='item')loadArt(list);
 }
 async function packImage(file){
@@ -266,48 +313,87 @@ function catalogIcon(entry){return iconOf(entry?.id,entry?.image_revision,entry?
 function loadArt(host){
   const scope=box;if(scope)placeArt(host,scope,ids=>rpc('lt_pk_images_v23',{p_box:scope,p_ids:ids}));
 }
-function catalogEdit(kind,entry,drop){
-  const field=input('catalog-name',entry?.name||'');
-  const inputs=[labeled(kind==='player'?'Oyuncu adı':'İtem adı',field)];
-  const file=node('input');let remove=false,preview,readColor;
-  if(kind==='item'){
-    preview=catalogIcon(entry);
-    file.type='file';file.accept='image/png,image/jpeg,image/webp,image/gif';
-    inputs.push(preview,labeled('İtem görseli',file));
-    const palette=choice('label-palette',[['','Varsayılan'],...rarityColors.map(([label,value])=>[value,label]),['custom','Özel renk']]);
-    const custom=node('input');custom.type='color';custom.value=entry?.label_color||'#e7b75f';
-    const customField=labeled('Özel yazı rengi',custom);
-    const sample=node('strong',field.value||'İtem adı','pk-color-preview');
-    palette.value=entry?.label_color?(rarityColors.some(([,value])=>value===entry.label_color)?entry.label_color:'custom'):'';
-    readColor=()=>palette.value==='custom'?custom.value:palette.value;
-    function renderColor(){customField.hidden=palette.value!=='custom';sample.style.color=readColor();sample.textContent=field.value||'İtem adı';}
-    palette.addEventListener('change',renderColor);custom.addEventListener('input',renderColor);field.addEventListener('input',renderColor);
-    renderColor();
-    inputs.push(labeled('İtem yazı rengi',palette),customField,sample);
-    if(entry?.image_revision)inputs.push(button('Görseli kaldır',()=>{
-      remove=true;file.value='';preview.dataset.ready='no';preview.querySelector('img').removeAttribute('src');
-    },'ghost'));
-    file.addEventListener('change',async()=>{
-      remove=false;
-      if(!file.files.length)return;
-      try{
-        const jpeg=await packImage(file.files[0]);
-        preview.querySelector('img').src='data:image/jpeg;base64,'+jpeg;preview.dataset.ready='yes';
-      }catch(error){alertForm(error);file.value='';}
-    });
+function itemDraft(entry=null){
+  const name=input('item-name',entry?.name||''),type=choice('item-type',itemTypes);
+  type.value=entry?.item_type||'other';
+  const rarity=choice('item-rarity',Object.entries(rarities).map(([value,[text]])=>[value,text]));
+  rarity.value=entry?.rarity||'normal';
+  const preview=catalogIcon(entry),file=node('input'),sample=node('strong',null,'pk-color-preview'),host=node('div',null,'pk-item-draft');
+  file.type='file';file.accept='image/png,image/jpeg,image/webp,image/gif';
+  const metadata=node('div',null,'pk-draft-meta');
+  metadata.append(labeled('İtem türü',type),labeled('Nadirlik',rarity));
+  const visual=node('div',null,'pk-draft-image');visual.append(preview,labeled('İtem görseli',file));
+  host.append(labeled('İtem adı',name),metadata,visual,sample);
+  let remove=false,prepared=null;
+  function update(){sample.style.color=rarities[rarity.value][1];sample.textContent=name.value||'İtem adı';}
+  name.addEventListener('input',update);rarity.addEventListener('change',update);update();
+  if(entry?.image_revision)host.append(button('Görseli kaldır',()=>{
+    remove=true;file.value='';prepared=null;delete preview.dataset.item;
+    preview.dataset.ready='no';preview.querySelector('img').removeAttribute('src');
+  },'ghost'));
+  function packed(selected){
+    if(prepared?.file!==selected)prepared={file:selected,result:packImage(selected)};
+    return prepared.result;
   }
-  const dropNote=drop?noteField(drop.note):null;
-  if(dropNote)inputs.push(labeled('Not (isteğe bağlı)',dropNote));
-  show(drop?'Yeni item ve düşüş':entry?'Katalog kaydını düzenle':kind==='player'?'Oyuncu ekle':'İtem ekle',inputs,async()=>{
-    const payload={id:entry?.id??null,kind,name:field.value};
-    if(kind==='player')return write('catalog_save',payload);
-    payload.label_color=readColor();
-    if(file.files.length)payload.jpeg=await packImage(file.files[0]);
+  file.addEventListener('change',async()=>{
+    const selected=file.files[0];
+    if(!selected)return;
+    try{
+      const jpeg=await packed(selected);
+      if(file.files[0]!==selected||!host.isConnected)return;
+      delete preview.dataset.item;remove=false;
+      preview.querySelector('img').src='data:image/jpeg;base64,'+jpeg;preview.dataset.ready='yes';
+    }catch(error){if(host.isConnected&&file.files[0]===selected)alertForm(error);}
+  });
+  return {host,async value(){
+    const payload={id:entry?.id??null,kind:'item',name:name.value.trim(),item_type:type.value,rarity:rarity.value};
+    if(!payload.name)throw Error('İtem adı gir.');
+    if(file.files.length)payload.jpeg=await packed(file.files[0]);
     else if(remove)payload.jpeg='';
-    if(drop){payload.party_id=drop.id;payload.note=dropNote.value;}
-    return rpc('lt_pk_catalog_art_v24',{p_box:box,p_data:payload});
-  },drop?'Düşüşü kaydet':'Kaydet');
-  if(preview)loadArt(fields);
+    return payload;
+  }};
+}
+function catalogEdit(kind,entry,drop){
+  if(kind==='player'){
+    const field=input('catalog-name',entry?.name||'');
+    show(entry?'Katalog kaydını düzenle':'Oyuncu ekle',[labeled('Oyuncu adı',field)],
+      ()=>write('catalog_save',{id:entry?.id??null,kind,name:field.value}));
+    return;
+  }
+  const draft=itemDraft(entry),dropNote=drop?noteField(drop.note):null;
+  show(drop?'Yeni item ve düşüş':entry?'Katalog kaydını düzenle':'İtem ekle',
+    [draft.host,...(dropNote?[labeled('Not (isteğe bağlı)',dropNote)]:[])],async()=>{
+      const payload=await draft.value();
+      if(drop){payload.party_id=drop.id;payload.note=dropNote.value;}
+      return rpc('lt_pk_catalog_item_v25',{p_box:box,p_data:payload});
+    },drop?'Düşüşü kaydet':'Kaydet');
+  loadArt(draft.host);
+}
+function bulkItems(){
+  const list=node('div',null,'pk-bulk-list'),drafts=[];
+  const add=button('Satır ekle',addDraft);
+  function addDraft(){
+    if(drafts.length>=20)return;
+    const draft=itemDraft();
+    const section=node('section',null,'pk-bulk-row');
+    const heading=node('div',null,'pk-dialog-title');
+    const caption=node('strong');heading.append(caption,button('Satırı kaldır',()=>{
+      if(drafts.length===1)return;
+      drafts.splice(drafts.indexOf(draft),1);section.remove();renumber();
+    },'ghost'));
+    draft.caption=caption;drafts.push(draft);
+    section.append(heading,draft.host);list.append(section);renumber();
+  }
+  function renumber(){
+    drafts.forEach((draft,index)=>{draft.caption.textContent=(index+1)+'. item';});
+    add.disabled=drafts.length>=20;
+  }
+  addDraft();addDraft();
+  show('Toplu item ekle',[list,add],async()=>{
+    const values=[];
+    for(const draft of drafts)values.push(await draft.value());
+    await rpc('lt_pk_catalog_bulk_v25',{p_box:box,p_items:values});
+  },'İtemleri kaydet');
 }
 function noteField(value=''){
   const field=node('textarea');
@@ -323,11 +409,12 @@ function itemPicker(entries,chosen=entries[0]?.id){
   const list=node('div',null,'pk-item-options');
   host.append(node('legend','İtem seç'),list);
   const inputs=[];
-  for(const entry of entries){
+  groupedItems(list,entries,entry=>{
     const label=node('label',null,'pk-item-label');
     const radio=node('input');radio.type='radio';radio.name='drop-item';radio.value=entry.id;radio.checked=entry.id===chosen;
-    inputs.push(radio);label.append(radio,catalogIcon(entry),itemColor(node('span',entry.name),entry.label_color));list.append(label);
-  }
+    inputs.push(radio);label.append(radio,catalogIcon(entry),itemColor(node('span',entry.name),rarityInk(entry)));
+    return label;
+  });
   loadArt(host);
   return {host,value:()=>inputs.find(control=>control.checked)?.value};
 }
@@ -352,13 +439,13 @@ function removeDrop(drop){
   confirmAction('Düşüşü sil','Kaldırılan itemler bölümünden geri getirebilirsin.',()=>dropAction(drop,'remove_drop'));
 }
 function sell(drop){
-  const price=input('price',drop.gross??drop.ask_price??'','text',12);price.inputMode='numeric';
+  const price=moneyInput('price',drop.gross??drop.ask_price??'');
   const commission=input('commission',String((drop.commission_bps??1500)/100),'text',6);commission.inputMode='decimal';
   const rights=checks(data.catalog.filter(c=>c.kind==='player'),drop.players,drop.players);
   const preview=node('output',null,'pk-sale-preview');
   function estimate(){
     try{
-      const calc=saleValues(price.value,commission.value,rights.values());
+      const calc=saleValues(priceDigits(price.value),commission.value,rights.values());
       preview.textContent='Net '+format(calc.net)+' · Oyuncu başına '+format(calc.share)+(calc.extra?' · '+format(calc.extra)+' oyuncuya 1 ek':'');
     }catch{preview.textContent='Net tutar, fiyat ve hak sahipleri girildiğinde görünür.';}
   }
@@ -366,19 +453,20 @@ function sell(drop){
   estimate();
   show('Satış · '+drop.item_name,[labeled('Satış fiyatı',price),labeled('Komisyon (%)',commission),
     node('h3','Bu itemin hak sahipleri'),rights.host,preview],()=>{
-    const players=rights.values(),calc=saleValues(price.value,commission.value,players);
-    return write('sell',{id:drop.id,gross:price.value,commission_bps:calc.bps,players,revision:drop.revision});
+    const players=rights.values(),calc=saleValues(priceDigits(price.value),commission.value,players);
+    return write('sell',{id:drop.id,gross:priceDigits(price.value),commission_bps:calc.bps,players,revision:drop.revision});
   },'Satışı kaydet');
 }
 function dropAction(drop,action,payload={}){
   return write(action,{id:drop.id,revision:drop.revision,...payload});
 }
 function listing(drop){
-  const ask=input('ask-price',drop.ask_price??'','text',12);ask.inputMode='numeric';
-  show('Satış ilanı · '+drop.item_name,[labeled('İstenen fiyat',ask)],()=>{
-    if(!/^[0-9]{1,12}$/.test(ask.value)||BigInt(ask.value)<1n)throw Error('Geçerli bir ilan fiyatı gir.');
-    return dropAction(drop,'list_drop',{ask_price:ask.value});
-  },'İlan fiyatını kaydet');
+  const ask=moneyInput('ask-price',drop.ask_price??'');
+  show('Pazar · '+drop.item_name,[labeled('Pazar fiyatı',ask)],()=>{
+    const digits=priceDigits(ask.value);
+    if(!digits||BigInt(digits)<1n)throw Error('Geçerli bir pazar fiyatı gir.');
+    return dropAction(drop,'list_drop',{ask_price:digits});
+  },drop.ask_price?'Pazarı güncelle':'Pazara koy');
 }
 function editDrop(drop){
   const pick=itemPicker(data.catalog.filter(x=>x.kind==='item'&&(!x.archived||x.id===drop.item_id)),drop.item_id);
@@ -415,8 +503,8 @@ function dropOptions(drop){
       ()=>dropAction(drop,'undo_sell'))));
   }else{
     ops.push(button('Düşüşü düzenle',()=>editDrop(drop)));
-    if(drop.can_undo_listing)ops.push(button('İlan değişikliğini geri al',()=>confirmAction('İlan değişikliğini geri al','Bir önceki ilan fiyatı geri gelir.',()=>dropAction(drop,'undo_listing'))));
-    if(drop.ask_price)ops.push(button('İlanı kaldır',()=>confirmAction('İlanı kaldır','İtem düşüş listesinde kalır.',()=>dropAction(drop,'unlist_drop'))));
+    if(drop.can_undo_listing)ops.push(button('Pazar değişikliğini geri al',()=>confirmAction('Pazar değişikliğini geri al','Bir önceki pazar fiyatı geri gelir.',()=>dropAction(drop,'undo_listing'))));
+    if(drop.ask_price)ops.push(button('Pazardan kaldır',()=>confirmAction('Pazardan kaldır','İtem düşüş listesinde kalır.',()=>dropAction(drop,'unlist_drop'))));
     ops.push(button('Düşüşü sil',()=>removeDrop(drop),'danger'));
   }
   const options=node('div',null,'pk-actions');options.append(...ops);
@@ -441,6 +529,25 @@ function obs(party){
   }));
   show('Party OBS yayını',settings,()=>write('obs',{id:party.id,enabled:enabled.checked,
     sections:Object.fromEntries(Object.keys(sections).map(k=>[k,flags.values().includes(k)]))}));
+}
+async function manageBoxByUsername(){
+  const scope=box,login=account;
+  try{
+    const result=await rpc('lt_pk_box_managers_v25',{p_box:scope});
+    if(box!==scope||account!==login)return;
+    const rows=node('div',null,'pk-list');
+    const user=input('manager-username','','text',24);user.autocapitalize='none';
+    for(const row of result.managers){
+      const line=node('div',null,'pk-row');
+      line.append(node('span',row.username),button('Yetkiyi kaldır',()=>confirmAction('Kasa yetkisini kaldır',
+        row.username+' bu kasayı yönetme yetkisini kaybeder.',
+        ()=>rpc('lt_pk_box_managers_v25',{p_box:scope,p_username:row.username,p_enabled:false})),'ghost'));
+      rows.append(line);
+    }
+    if(!result.managers.length)listEmpty(rows,'Bu kasaya özel yönetici eklenmedi.');
+    show('Kasa yöneticileri',[labeled('Site kullanıcı adı',user),rows],
+      ()=>rpc('lt_pk_box_managers_v25',{p_box:scope,p_username:user.value,p_enabled:true}),'Yönetici ekle');
+  }catch(error){status.textContent=error.message;}
 }
 function delegate(){
   const rows=node('div',null,'pk-list');
@@ -526,7 +633,7 @@ async function showMemberParty(){
     const host=$('pk-member-list');host.replaceChildren();
     for(const party of parties){
       const section=node('section',null,'pk-member-party');
-      section.append(node('h3',party.name),node('p',counts(party.cards),'pk-drop-count'),
+      section.append(node('h3',party.name),partyMoneyBar(party.money),node('p',counts(party.cards),'pk-drop-count'),
         galleryFor(party.cards,login+'|'+party.id,ids=>rpc('lt_pk_my_party_images_v24',{p_party:party.id,p_ids:ids})));
       host.append(section);
     }
@@ -539,6 +646,7 @@ function render(){
   boxControl.value=box;
   $('pk-access').hidden=!account;
   $('pk-delegate').hidden=!overview.admin;
+  $('pk-box-managers').hidden=!overview.boxes.find(entry=>entry.id===box)?.can_assign;
   $('pk-personal').hidden=!overview.can_create;
   $('pk-shared').hidden=!overview.can_shared;
   $('pk-new').hidden=!box;
@@ -587,15 +695,15 @@ function render(){
     panel.append(node('h3','Düşen itemler'),node('p',counts(drops.map(drop=>({state:dropState(drop)}))),'pk-drop-count'));
     for(const drop of drops){
       const row=node('div',null,'pk-row'),title=node('div',null,'pk-item-label'),actions=node('div',null,'pk-actions');
-      const detail=drop.sold_at?'Net '+format(BigInt(drop.gross)-BigInt(drop.fee))+' · ':drop.ask_price?'İlan '+format(drop.ask_price)+' · ':'';
+      const detail=drop.sold_at?'Net '+format(BigInt(drop.gross)-BigInt(drop.fee))+' · ':drop.ask_price?'Pazar '+format(drop.ask_price)+' · ':'';
       const art=data.catalog.find(entry=>entry.id===drop.item_id);
       const label=node('div',null,'pk-item-description');
-      label.append(itemColor(node('strong',drop.item_name),art?.label_color),node('small','#'+itemNumbers.get(drop.id)+' · '+detail+drop.players.map(nameOf).join(', ')));
+      label.append(itemColor(node('strong',drop.item_name),rarityInk(art)),node('small','#'+itemNumbers.get(drop.id)+' · '+detail+drop.players.map(nameOf).join(', ')));
       if(drop.note)label.append(node('p',drop.note,'pk-drop-note'));
       title.append(catalogIcon(art),label);
       actions.append(node('span',drop.transferred_at?'Aktarıldı':drop.sold_at?'Satıldı':drop.ask_price?'Satışta':'Bekliyor','pk-status-chip'));
       if(!drop.transferred_at){
-        if(!drop.sold_at)actions.append(button(drop.ask_price?'Fiyatı değiştir':'Satışa koy',()=>listing(drop)));
+        if(!drop.sold_at)actions.append(button(drop.ask_price?'Pazarı düzenle':'Pazara koy',()=>listing(drop)));
         actions.append(button(drop.sold_at?'Satışı düzenle':'Satıldı',()=>sell(drop)));
         if(drop.sold_at)actions.append(button('Oyunculara aktar',()=>transfer(drop),'gold'));
       }
@@ -657,13 +765,15 @@ $('pk-box').onchange=e=>{box=e.target.value;selected='';data=EMPTY;render();relo
 function openBox(shared){
   const name=input('box-name','', 'text',64);
   show(shared?'Ortak kasa aç':'Kişisel kasa aç',[labeled('Kasa adı',name),node('p',
-    shared?'Bu kasayı ortak kasa yöneticileri yönetebilir.':'Bu kasayı yalnızca hesabın yönetir.','muted')],async()=>{
+    shared?'Bu kasayı ortak kasa yöneticileri ve kasaya atadığın üyeler yönetebilir.':'Bu kasaya kullanıcı adıyla yönetici ekleyebilirsin.','muted')],async()=>{
     const result=await write(shared?'shared_create':'personal',{name:name.value},null);box=result.id;selected='';
   },'Kasayı aç');
 }
 $('pk-personal').onclick=()=>openBox(false);
 $('pk-shared').onclick=()=>openBox(true);
 $('pk-delegate').onclick=delegate;
+$('pk-box-managers').onclick=manageBoxByUsername;
+$('pk-bulk-items').onclick=bulkItems;
 $('pk-links').onclick=manageLinks;
 $('pk-member-open').onclick=()=>setMemberHidden(!$('pk-member').hidden);
 $('pk-member-close').onclick=()=>setMemberHidden(true);
