@@ -98,3 +98,14 @@
 .pk-bulk-row .pk-dialog-title .btn{padding:4px 8px;min-height:28px}
 .pk-party-money{display:flex;flex-wrap:wrap;gap:5px 12px;align-items:baseline;color:#e4d6be;font-size:12px;font-variant-numeric:tabular-nums}
 .pk-party-money strong{font-size:14px;color:#ffe0a0}
+
+.pk-close-summary{display:grid;gap:8px;min-width:0}
+.pk-close-player{background:#1c1b21;border:1px solid #8c6f475a;border-radius:10px;padding:9px}
+.pk-close-heading{display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap}
+.pk-close-heading h3{margin:0;font-size:15px}
+.pk-close-heading strong{color:#ffe0a0;font-variant-numeric:tabular-nums}
+.pk-close-money{color:#d9c7a8;font-size:12px;margin:4px 0 7px}
+.pk-close-item{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;
+  padding:4px 0;border-top:1px solid #ffffff16}
+.pk-close-item .pk-art{width:24px;height:24px}
+.pk-close-amount{color:#e6dbc5;font-size:12px;font-variant-numeric:tabular-nums}

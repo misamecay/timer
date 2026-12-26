@@ -147,7 +147,7 @@ async function overlay(){
 }
 if($('pk-overlay')){overlay();return;}
 
-let client,account=null,overview={boxes:[],members:[]},data=EMPTY,box='',selected='',dialogAction=null;
+let client,account=null,overview={boxes:[],members:[]},data=EMPTY,box='',selected='',dialogAction=null,dialogAfterSave=null;
 let loadVersion=0,writing=false,loading=false,showMy=false,myPartySignature='',myPartyRead=0;
 const status=$('pk-status'),dialog=$('pk-dialog'),fields=$('pk-fields');
 const activePlayers=()=>data.catalog.filter(c=>c.kind==='player'&&!c.archived);
@@ -201,10 +201,10 @@ function checks(entries,selectedValues=[],archivedAllowed=[]){
   }
   return {host,values:()=>inputs.filter(el=>el.checked).map(el=>el.value)};
 }
-function show(title,elements,onSubmit,submit='Kaydet'){
+function show(title,elements,onSubmit,submit='Kaydet',afterSave=null){
   $('pk-dialog-title').textContent=title;fields.replaceChildren(...elements);
   $('pk-form-error').hidden=true;$('pk-submit').textContent=submit;$('pk-submit').hidden=!onSubmit;
-  dialogAction=onSubmit;
+  dialogAction=onSubmit;dialogAfterSave=afterSave;
   if(!dialog.open)dialog.showModal();
 }
 function alertForm(error){$('pk-form-error').textContent=error.message;$('pk-form-error').hidden=false;}
@@ -516,12 +516,40 @@ function transfer(drop){
     node('p',drop.players.map(nameOf).join(', '),'muted')],
     ()=>write('transfer',{id:drop.id,revision:drop.revision}),'Alacaklara aktar');
 }
+async function showClosingSummary(partyId,scope=box){
+  const login=account;
+  try{
+    const report=await rpc('lt_pk_close_summary_v252',{p_box:scope,p_party:partyId});
+    if(account!==login||box!==scope)return;
+    const list=node('div',null,'pk-close-summary');
+    for(const player of report.players){
+      const card=node('article',null,'pk-close-player');
+      const head=node('div',null,'pk-close-heading');
+      head.append(node('h3',player.name),node('strong','Alması gereken '+format(player.unpaid)));
+      const money=node('p','Alacak '+format(player.due)+' · Aktarılacak '+format(player.pending)+
+        ' · Beklenen '+format(player.expected)+' · Ödenen '+format(player.paid),'pk-close-money');
+      card.append(head,money);
+      for(const line of player.items){
+        const entry=data.catalog.find(item=>item.id===line.item_id);
+        const row=node('div',null,'pk-close-item'),label=node('span',null,'pk-item-label');
+        label.append(catalogIcon(entry),itemColor(node('span',line.name),rarityInk(entry)));
+        row.append(label,node('span',itemShareStates[line.state]+(line.state==='waiting'?'':' · '+format(line.amount)),'pk-close-amount'));
+        card.append(row);
+      }
+      if(!player.items.length)card.append(node('p','Bu party’de kayıtlı item payı yok.','muted'));
+      list.append(card);
+    }
+    const info=node('p','Alması gereken = açık alacak + aktarılmamış satış payı. Beklenen, pazardaki tahmini paydır.','muted');
+    show('Kapanış özeti · '+report.name,[info,list],null);
+    loadArt(list);
+  }catch(error){if(account===login&&box===scope)status.textContent=error.message;}
+}
 function obs(party){
   const enabled=node('input');enabled.type='checkbox';enabled.checked=!!party.obs_token;
-  const enableLabel=node('label');enableLabel.append(enabled,node('span',' OBS paylaşımı açık'));
+  const enableLabel=node('label');enableLabel.append(enabled,node('span',' Yayına al'));
   const flags=checks(Object.entries(sections).map(([id,name])=>({id,name})),
     Object.keys(sections).filter(k=>(party.obs||features)[k]));
-  const settings=[enableLabel,flags.host];
+  const settings=[enableLabel,node('p','OBS paneli yalnızca yayın açıkken ve Senust aktif kadrodayken görünür.','muted'),flags.host];
   if(party.obs_token)settings.push(button('OBS bağlantısını kopyala',async()=>{
     const url=new URL('party-overlay.html',location.href);url.hash='party='+party.obs_token;
     try{await navigator.clipboard.writeText(url.href);status.textContent='Party OBS bağlantısı kopyalandı.';}
@@ -679,12 +707,16 @@ function render(){
       const actions=node('div',null,'pk-actions pk-row');
       actions.append(button('İtem ekle',()=>addDrop(party),'gold'),button('Oyuncular',()=>editParty(party)),
         button('OBS ayarları',()=>obs(party)),button('Party’yi bitir',()=>show('Party’yi bitir',[
-          node('p','Party aktif listeden kalkar. Kalan itemleri geçmiş party’den satabilirsin.')
-        ],async()=>{await write('party_end',{id:party.id});selected='';},'Party’yi bitir'),'ghost'));
+          node('p','Kapanış özeti açılır. Kalan itemleri geçmiş party’den yönetebilirsin.')
+        ],async()=>{await write('party_end',{id:party.id});selected=party.id;$('pk-old-panel').open=true;},'Party’yi bitir',
+          ()=>showClosingSummary(party.id)),'ghost'));
       panel.append(actions);
     }else{
-      panel.append(button('Party’yi yeniden aç',()=>confirmAction('Party’yi yeniden aç',
-        'Party aktif listeye döner. OBS paylaşımını ayrıca açabilirsin.',()=>write('party_reopen',{id:party.id}))));
+      const actions=node('div',null,'pk-actions');
+      actions.append(button('Kapanış özeti',()=>showClosingSummary(party.id),'gold'),
+        button('Party’yi yeniden aç',()=>confirmAction('Party’yi yeniden aç',
+          'Party aktif listeye döner. OBS paylaşımını ayrıca açabilirsin.',()=>write('party_reopen',{id:party.id}))));
+      panel.append(actions);
     }
     const originalDrops=data.drops.filter(d=>d.party_id===party.id);
     const itemNumbers=new Map(originalDrops.map((drop,index)=>[drop.id,originalDrops.length-index]));
@@ -795,9 +827,9 @@ $('pk-close').onclick=()=>{if(!writing)dialog.close();};
 dialog.addEventListener('cancel',event=>{if(writing)event.preventDefault();});
 $('pk-form').onsubmit=async event=>{
   event.preventDefault();if(writing||!dialogAction)return;
-  const id=account;writing=true;$('pk-submit').disabled=true;$('pk-form-error').hidden=true;
+  const id=account,afterSave=dialogAfterSave;writing=true;$('pk-submit').disabled=true;$('pk-form-error').hidden=true;
   status.textContent='Kaydediliyor…';
-  try{await dialogAction();dialog.close();if(account===id){await reload(true);if(showMy)showMyShare();showMemberParty();}}
+  try{await dialogAction();dialog.close();if(account===id){await reload(true);if(showMy)showMyShare();showMemberParty();if(afterSave)await afterSave();}}
   catch(error){if(dialog.open)alertForm(error);}
   finally{writing=false;$('pk-submit').disabled=false;}
 };

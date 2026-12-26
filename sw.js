@@ -1,7 +1,7 @@
-/* Mecay Timer v2.5.1 PWA, network-first. OBS is deliberately never cached. */
+/* Mecay Timer v2.5.2 PWA, network-first. OBS is deliberately never cached. */
 const CACHE_PREFIX='mecay-timer-shell-'+encodeURIComponent(new URL(self.registration.scope).pathname)+'-';
-const CACHE=CACHE_PREFIX+'v2.5.1';
-const FILES=['./','./index.html','./version-choice.js?v=2.5.1','./surumler.html','./party.html','./party.css?v=2.5.1','./party.js?v=2.5.1','./v20.css?v=2.5.1','./v201.css?v=2.5.1','./style.css','./app.js?v=2.5.1','./config.js','./timer-core.js?v=2.5.1','./push.js','./v14.css','./v17.css?v=2.5.1','./v18.css?v=2.5.1','./v19.css?v=2.5.1','./overlay-appearance.css?v=2.5.1','./desktop.html','./timer-type.css?v=2.5.1','./assets/fonts/inter-timer-bold.woff','./desktop-launch.css','./desktop-launch.js?v=2.5.1','./manifest.webmanifest','./assets/icon.svg','./assets/icon-192.png','./assets/icon-512.png','./assets/icon-maskable.png','./assets/icon-badge.png'];
+const CACHE=CACHE_PREFIX+'v2.5.2';
+const FILES=['./','./index.html','./version-choice.js?v=2.5.2','./surumler.html','./party.html','./party.css?v=2.5.2','./party.js?v=2.5.2','./v20.css?v=2.5.2','./v201.css?v=2.5.2','./style.css','./app.js?v=2.5.2','./config.js','./timer-core.js?v=2.5.2','./push.js','./v14.css','./v17.css?v=2.5.2','./v18.css?v=2.5.2','./v19.css?v=2.5.2','./overlay-appearance.css?v=2.5.2','./desktop.html','./timer-type.css?v=2.5.2','./assets/fonts/inter-timer-bold.woff','./desktop-launch.css','./desktop-launch.js?v=2.5.2','./manifest.webmanifest','./assets/icon.svg','./assets/icon-192.png','./assets/icon-512.png','./assets/icon-maskable.png','./assets/icon-badge.png'];
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES)).then(()=>self.skipWaiting()));
 });
