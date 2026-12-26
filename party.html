@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#151518">
+<title>Party Kasası · Mecay Timer</title>
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="party.css?v=2.2.0">
+<script defer src="config.js"></script>
+<script defer src="party.js?v=2.2.0"></script>
+</head>
+<body class="party-page">
+<header class="topbar"><nav class="shell pk-nav"><a class="brand" href="./"><img src="assets/icon.svg" width="36" height="36" alt=""><span>MECAY <b>TIMER</b></span></a><div><a class="btn ghost" href="./">Sayaçlar</a><button class="btn ghost" id="pk-signout" hidden>Çıkış yap</button></div></nav></header>
+<main class="shell pk-main">
+  <div class="pk-title"><h1>Party Kasası<span class="gold-text">.</span></h1><p class="muted" id="pk-status" role="status">Bağlanıyor…</p></div>
+  <section id="pk-auth" class="pk-panel" hidden>
+    <h2>Hesaba giriş</h2>
+    <form id="pk-login" class="pk-form">
+      <label class="field">E-posta veya kullanıcı adı<input name="identifier" autocomplete="username" required></label>
+      <label class="field">Şifre<input name="password" type="password" autocomplete="current-password" required></label>
+      <div class="pk-actions"><button class="btn gold">Giriş yap</button><a class="btn ghost" href="./">Hesap ve üyelik</a></div>
+    </form>
+  </section>
+  <section id="pk-access" class="pk-panel pk-access" hidden>
+    <label class="field">Kasa<select id="pk-box"></select></label>
+    <button class="btn outline" id="pk-personal" hidden>Kişisel kasa aç</button>
+    <button class="btn outline" id="pk-shared" hidden>Ortak kasa aç</button>
+    <button class="btn outline" id="pk-delegate" hidden>Ortak kasa yetkileri</button>
+    <button class="btn gold" id="pk-new" hidden>Party kur</button>
+  </section>
+  <section id="pk-work" hidden>
+    <div id="pk-metrics" class="pk-metrics"></div>
+    <div class="pk-columns">
+      <aside>
+        <section class="pk-panel">
+          <h2>Aktif party’ler</h2>
+          <div class="pk-list" id="pk-active"></div>
+          <details id="pk-old-panel"><summary>Geçmiş party’ler</summary><div class="pk-list" id="pk-old"></div></details>
+        </section>
+        <section class="pk-panel">
+          <h2>Katalog</h2>
+          <div class="pk-actions"><button id="pk-players" class="btn outline">Oyuncular</button><button id="pk-items" class="btn outline">İtemler</button></div>
+        </section>
+      </aside>
+      <section class="pk-stack">
+        <article id="pk-party" class="pk-panel"></article>
+        <article class="pk-panel"><h2>Oyuncu alacakları</h2><div class="pk-list" id="pk-balances"></div></article>
+        <article class="pk-panel">
+          <details><summary>Ödeme geçmişi</summary><div class="pk-list" id="pk-payments"></div></details>
+          <button class="btn danger pk-clear" id="pk-clear">Geçmiş işlemleri sıfırla</button>
+        </article>
+      </section>
+    </div>
+  </section>
+</main>
+<dialog id="pk-dialog">
+  <form id="pk-form" class="pk-form">
+    <div class="pk-dialog-title"><h2 id="pk-dialog-title"></h2><button class="btn ghost" id="pk-close" type="button" aria-label="Kapat">×</button></div>
+    <div id="pk-fields" class="pk-form"></div>
+    <p id="pk-form-error" role="alert" class="form-error" hidden></p>
+    <button id="pk-submit" class="btn gold" type="submit">Kaydet</button>
+  </form>
+</dialog>
+</body>
+</html>

@@ -59,3 +59,5 @@ body .timer-card[data-frame]:is([data-frame="rgb"],[data-frame="radar"],[data-fr
 @keyframes mecay-orbit { from { --mecay-frame-angle:35deg; } to { --mecay-frame-angle:395deg; } }
 @keyframes mecay-neon { from { opacity:.60; } to { opacity:1; } }
 @keyframes mecay-holo { to { background-position:100% 50%; } }
+
+.party-entry { margin-top:12px; }
