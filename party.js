@@ -6,7 +6,7 @@ const number=new Intl.NumberFormat('tr-TR');
 const format=value=>number.format(BigInt(value||0));
 const sections={party:'Party üyeleri',items:'Düşen itemler',prices:'Satış fiyatları',total:'Toplam net satış',receivables:'Oyuncu alacakları'};
 const features={party:true,items:true,prices:false,total:false,receivables:false};
-const itemTypes=[['weapon','Silahlar'],['armor','Zırhlar'],['necklace','Kolyeler'],['bracelet','Bilezikler'],
+const itemTypes=[['weapon','Silahlar'],['armor','Zırhlar'],['helmet','Kasklar'],['shield','Kalkanlar'],['necklace','Kolyeler'],['bracelet','Bilezikler'],
   ['earrings','Küpeler'],['boots','Ayakkabılar'],['other','Diğer']];
 const rarities={normal:['Belirtilmedi',''],common:['Sıradan','#E8E1D1'],uncommon:['Sıra dışı','#A2E78F'],
   rare:['Nadir','#8CCBFF'],epic:['Destansı','#D3ACFF'],legendary:['Efsanevi','#FFBE7A'],unique:['Eşsiz','#FF969D']};
