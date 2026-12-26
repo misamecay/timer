@@ -1,0 +1,61 @@
+/* Keep decorative borders and overlays away from the title and digits. */
+.overlay-grid .obs-card .obs-top { display:flex;min-width:0;align-items:center;gap:6px; }
+.overlay-grid .obs-card .timer-name { flex:1;min-width:0; }
+.overlay-grid .obs-card .obs-state { position:static;max-width:47%; }
+.overlay-grid .obs-card .timer-time { overflow:hidden; }
+
+.timer-card[data-frame]:is(
+  [data-frame="bronze"],[data-frame="emerald"],[data-frame="galaxy"],[data-frame="prism"],[data-frame="diamond"],
+  [data-frame="aurora"],[data-frame="comet"],[data-frame="circuit"],[data-frame="ocean"],[data-frame="eclipse"],[data-frame="ember"],
+  [data-frame="rgb"],[data-frame="radar"],[data-frame="neon-corners"],[data-frame="hologram"]
+)::before { opacity:0; }
+.timer-card[data-frame]:is([data-frame="emerald"],[data-frame="circuit"],[data-frame="eclipse"])::after {
+  padding:2px;
+}
+
+@property --mecay-frame-angle { syntax:"<angle>"; inherits:false; initial-value:35deg; }
+
+.timer-card[data-frame="rgb"] {
+  --new-color:#7f84ff;--new-width:3px;
+  --new-paint:conic-gradient(from var(--mecay-frame-angle),#ff477e,#ff9851,#ffe66c,#64f5a4,#43daff,#8974ff,#ef62d6,#ff477e);
+  --new-motion:mecay-orbit 10s linear infinite;
+}
+.timer-card[data-frame="radar"] {
+  --new-color:#59e8bc;
+  --new-paint:conic-gradient(from var(--mecay-frame-angle),#143a36 0 55%,#297360 65%,#a8ffdd 72%,#59e8bc 74%,#143a36 81%);
+  --new-motion:mecay-orbit 5.5s linear infinite;
+}
+.timer-card[data-frame="neon-corners"] {
+  --new-color:#65e8ff;
+  --new-paint:conic-gradient(from 0deg,#1e314c 0 37deg,#ff90d7 57deg 80deg,#1e314c 86deg 94deg,#ff90d7 100deg 123deg,#1e314c 143deg 217deg,#65e8ff 237deg 260deg,#1e314c 266deg 274deg,#65e8ff 280deg 303deg,#1e314c 323deg);
+  --new-motion:mecay-neon 5s ease-in-out infinite alternate;
+}
+.timer-card[data-frame="hologram"] {
+  --new-color:#a8deee;
+  --new-paint:linear-gradient(115deg,#7cbfc7,#c39dff 20%,#c9fff2 37%,#ffe2a1 48%,#f0b2dc 60%,#a8deee 80%,#a8a5ff);
+  --new-motion:mecay-holo 7.5s ease-in-out infinite alternate;
+}
+body .timer-card[data-frame]:is([data-frame="rgb"],[data-frame="radar"],[data-frame="neon-corners"],[data-frame="hologram"]) {
+  --new-ink:var(--custom-frame,var(--new-color));
+  border-color:var(--new-ink);
+  box-shadow:inset 0 0 14px color-mix(in srgb,var(--new-ink) 15%,transparent);
+}
+.timer-card[data-frame="hologram"] {
+  outline:1px solid color-mix(in srgb,var(--new-ink) 50%,transparent);
+  outline-offset:-5px;
+}
+@supports (mask-composite:exclude) or (-webkit-mask-composite:xor) {
+  .timer-card:is([data-frame="rgb"],[data-frame="radar"],[data-frame="neon-corners"],[data-frame="hologram"])::after {
+    content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+    padding:var(--new-width,2px);
+    background:var(--new-paint) 0 50% / 100% 100%;
+    -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+    mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+    -webkit-mask-composite:xor;mask-composite:exclude;
+    animation:var(--new-motion);
+  }
+  .timer-card[data-frame="hologram"]::after { background-size:220% 100%; }
+}
+@keyframes mecay-orbit { from { --mecay-frame-angle:35deg; } to { --mecay-frame-angle:395deg; } }
+@keyframes mecay-neon { from { opacity:.60; } to { opacity:1; } }
+@keyframes mecay-holo { to { background-position:100% 50%; } }

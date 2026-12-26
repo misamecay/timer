@@ -83,7 +83,8 @@
   const FRAMES=Object.freeze({
     standard:'İnce',bold:'Kalın',double:'Çift çizgi',glow:'Parıltı',
     bronze:'Bronz',emerald:'Zümrüt',galaxy:'Galaksi',prism:'Prizma',diamond:'Elmas',
-    aurora:'Kuzey Işıkları',comet:'Kuyruklu Yıldız',circuit:'Devre',ocean:'Gelgit',eclipse:'Tutulma',ember:'Kor'
+    aurora:'Kuzey Işıkları',comet:'Kuyruklu Yıldız',circuit:'Devre',ocean:'Gelgit',eclipse:'Tutulma',ember:'Kor',
+    rgb:'RGB Akış',radar:'Radar','neon-corners':'Neon Köşeler',hologram:'Hologram'
   });
   const cleanFrame=value=>Object.prototype.hasOwnProperty.call(FRAMES,value)?value:'standard';
   function applyLook(element,row,level){
