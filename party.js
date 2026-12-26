@@ -17,6 +17,49 @@ function cfg(){
   if(!config?.supabaseKey||!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(config.supabaseUrl))throw Error('Supabase yapılandırması eksik.');
   return config;
 }
+const artCache=new Map();
+function iconOf(item,revision,label){
+  const tile=node('span',null,'pk-art'),img=node('img');
+  img.alt='';img.decoding='async';
+  tile.append(node('span','◇','pk-art-empty'),img);
+  tile.title=label||'İtem';
+  if(item&&revision>0){tile.dataset.item=item;tile.dataset.rev=revision;}
+  return tile;
+}
+function validJpeg(value){
+  return typeof value==='string'&&value.startsWith('/9j/')&&value.length<=32768&&/^[A-Za-z0-9+/]+={0,2}$/.test(value);
+}
+async function placeArt(host,scope,fetchArt){
+  const targets=[...host.querySelectorAll('[data-item][data-rev]')];
+  const key=el=>scope+'|'+el.dataset.item+'|'+el.dataset.rev;
+  const missing=[...new Map(targets.filter(el=>!artCache.has(key(el))).map(el=>[el.dataset.item,el])).values()];
+  try{
+    for(let i=0;i<missing.length;i+=20){
+      const part=missing.slice(i,i+20);
+      const data=await fetchArt(part.map(el=>el.dataset.item));
+      for(const el of part){
+        const art=data?.[el.dataset.item];
+        artCache.set(key(el),validJpeg(art)?art:null);
+      }
+    }
+    for(const el of targets){
+      const art=artCache.get(key(el));
+      if(art){
+        const img=el.querySelector('img');img.src='data:image/jpeg;base64,'+art;
+        el.dataset.ready='yes';
+      }
+    }
+  }catch{} // Keep the placeholder when a thumbnail cannot be fetched.
+}
+async function publicPartyRpc(fn,payload){
+  const c=cfg();
+  const response=await fetch(c.supabaseUrl+'/rest/v1/rpc/'+fn,{
+    method:'POST',headers:{apikey:c.supabaseKey,'Content-Type':'application/json'},body:JSON.stringify(payload),
+    signal:AbortSignal.timeout(8000),cache:'no-store'
+  });
+  if(!response.ok)throw Error('OBS bağlantısı kurulamadı.');
+  return response.json();
+}
 async function overlay(){
   const host=$('pk-overlay');
   const token=new URLSearchParams(location.hash.slice(1)).get('party');
@@ -26,13 +69,7 @@ async function overlay(){
     if(busy)return;
     busy=true;
     try{
-      const c=cfg();
-      const response=await fetch(c.supabaseUrl+'/rest/v1/rpc/lt_pk_overlay',{
-        method:'POST',headers:{apikey:c.supabaseKey,'Content-Type':'application/json'},body:JSON.stringify({p_token:token}),
-        signal:AbortSignal.timeout(8000),cache:'no-store'
-      });
-      if(!response.ok)throw Error('OBS bağlantısı kurulamadı.');
-      const data=await response.json(),next=JSON.stringify(data);
+      const data=await publicPartyRpc('lt_pk_assets_overlay_v23',{p_token:token}),next=JSON.stringify(data);
       last=performance.now();
       if(next===signature)return;
       signature=next;host.replaceChildren();
@@ -44,7 +81,19 @@ async function overlay(){
         section.append(node('h2',heading),list);card.append(section);
       }
       if(data.players)block(sections.party,data.players);
-      if(data.items)block(sections.items,data.items.map(item=>item.name+' × '+item.count));
+      if(data.item_cards){
+        const section=node('section'),gallery=node('div',null,'pk-art-grid');
+        for(const item of data.item_cards){
+          const tile=node('figure',null,'pk-art-tile '+item.state);
+          const icon=iconOf(item.item_id,item.image_revision,item.name);
+          tile.setAttribute('aria-label',item.name+(item.state==='sold'?' · Satıldı':item.state==='listed'?' · Satışta':''));
+          tile.append(icon,node('figcaption',item.name));
+          if(item.state==='sold')icon.append(node('span','✓','pk-art-sold'));
+          gallery.append(tile);
+        }
+        section.append(node('h2',sections.items),gallery);card.append(section);
+        placeArt(gallery,token,ids=>publicPartyRpc('lt_pk_images_v23',{p_token:token,p_ids:ids}));
+      }else if(data.items)block(sections.items,data.items.map(item=>item.name+' × '+item.count));
       if(data.prices)block(sections.prices,data.prices.map(item=>item.name+' · '+format(item.gross)+' → '+format(item.net)+' net'));
       if(Object.hasOwn(data,'total'))block(sections.total,[format(data.total)]);
       if(data.receivables)block(sections.receivables,data.receivables.map(item=>item.name+' · '+format(item.amount)));
@@ -58,7 +107,7 @@ async function overlay(){
 if($('pk-overlay')){overlay();return;}
 
 let client,account=null,overview={boxes:[],members:[]},data=EMPTY,box='',selected='',dialogAction=null;
-let loadVersion=0,writing=false,loading=false;
+let loadVersion=0,writing=false,loading=false,showMy=false;
 const status=$('pk-status'),dialog=$('pk-dialog'),fields=$('pk-fields');
 const activePlayers=()=>data.catalog.filter(c=>c.kind==='player'&&!c.archived);
 const activeItems=()=>data.catalog.filter(c=>c.kind==='item'&&!c.archived);
@@ -96,7 +145,7 @@ function show(title,elements,onSubmit,submit='Kaydet'){
 function alertForm(error){$('pk-form-error').textContent=error.message;$('pk-form-error').hidden=false;}
 async function rpc(fn,args={}){
   const {data:answer,error}=await client.rpc(fn,args);
-  if(error)throw Error(error.code==='PGRST202'?'Party Kasası için v2.1 SQL güncellemesini uygula.':error.message);
+  if(error)throw Error(error.code==='PGRST202'?'Party Kasası SQL güncellemelerinin uygulandığını kontrol et.':error.message);
   return answer;
 }
 async function write(action,payload={},scope=box){
@@ -156,7 +205,9 @@ function catalogDialog(kind,message=''){
   const list=node('div',null,'pk-list');
   for(const entry of rows){
     const line=node('div',null,'pk-row');
-    line.append(node('span',entry.name+(entry.archived?' · Arşivde':'')));
+    const label=node('span',null,'pk-item-label');
+    if(kind==='item')label.append(catalogIcon(entry));
+    label.append(node('span',entry.name+(entry.archived?' · Arşivde':'')));line.append(label);
     const actions=node('div',null,'pk-actions');
     actions.append(button(entry.archived?'Geri getir / düzenle':'Düzenle',()=>catalogEdit(kind,entry)));
     if(!entry.archived)actions.append(button('Kaldır',()=>show('Katalogdan kaldır',[
@@ -168,17 +219,92 @@ function catalogDialog(kind,message=''){
   show(kind==='player'?'Oyuncu kataloğu':'İtem kataloğu',[
     ...(message?[node('p',message,'muted')]:[]),button(kind==='player'?'Oyuncu ekle':'İtem ekle',()=>catalogEdit(kind,null),'gold'),list
   ],null);
+  if(kind==='item')loadArt(list);
 }
-function catalogEdit(kind,entry){
+async function packImage(file){
+  if(!file||file.size>20*1024*1024)throw Error('En fazla 20 MB boyutunda bir görsel seç.');
+  const url=URL.createObjectURL(file);
+  try{
+    const image=new Image();
+    await new Promise((resolve,reject)=>{
+      image.onload=resolve;image.onerror=()=>reject(Error('Görsel açılamadı. PNG, JPEG veya WebP seç.'));image.src=url;
+    });
+    const canvas=node('canvas');canvas.width=canvas.height=128;
+    const ctx=canvas.getContext('2d');if(!ctx)throw Error('Görsel küçültülemedi.');
+    const scale=Math.min(128/image.width,128/image.height);
+    const w=Math.min(128,Math.max(1,Math.round(image.width*scale))),h=Math.min(128,Math.max(1,Math.round(image.height*scale)));
+    ctx.fillStyle='#18191f';ctx.fillRect(0,0,128,128);ctx.drawImage(image,(128-w)/2,(128-h)/2,w,h);
+    for(const quality of [.84,.65,.45]){
+      const jpeg=canvas.toDataURL('image/jpeg',quality).split(',')[1];
+      if(validJpeg(jpeg))return jpeg;
+    }
+    throw Error('Görsel önizlemesi çok büyük.');
+  }finally{URL.revokeObjectURL(url);}
+}
+function catalogIcon(entry){return iconOf(entry?.id,entry?.image_revision,entry?.name);}
+function loadArt(host){
+  const scope=box;if(scope)placeArt(host,scope,ids=>rpc('lt_pk_images_v23',{p_box:scope,p_ids:ids}));
+}
+function catalogEdit(kind,entry,drop){
   const field=input('catalog-name',entry?.name||'');
-  show(entry?'Katalog kaydını düzenle':kind==='player'?'Oyuncu ekle':'İtem ekle',
-    [labeled(kind==='player'?'Oyuncu adı':'İtem adı',field)],()=>write('catalog_save',{id:entry?.id??null,kind,name:field.value}));
+  const inputs=[labeled(kind==='player'?'Oyuncu adı':'İtem adı',field)];
+  const file=node('input');let remove=false,preview;
+  if(kind==='item'){
+    preview=catalogIcon(entry);
+    file.type='file';file.accept='image/png,image/jpeg,image/webp,image/gif';
+    inputs.push(preview,labeled('İtem görseli',file));
+    if(entry?.image_revision)inputs.push(button('Görseli kaldır',()=>{
+      remove=true;file.value='';preview.dataset.ready='no';preview.querySelector('img').removeAttribute('src');
+    },'ghost'));
+    file.addEventListener('change',async()=>{
+      remove=false;
+      if(!file.files.length)return;
+      try{
+        const jpeg=await packImage(file.files[0]);
+        preview.querySelector('img').src='data:image/jpeg;base64,'+jpeg;preview.dataset.ready='yes';
+      }catch(error){alertForm(error);file.value='';}
+    });
+  }
+  const dropNote=drop?noteField(drop.note):null;
+  if(dropNote)inputs.push(labeled('Not (isteğe bağlı)',dropNote));
+  show(drop?'Yeni item ve düşüş':entry?'Katalog kaydını düzenle':kind==='player'?'Oyuncu ekle':'İtem ekle',inputs,async()=>{
+    const payload={id:entry?.id??null,kind,name:field.value};
+    if(kind==='player')return write('catalog_save',payload);
+    if(file.files.length)payload.jpeg=await packImage(file.files[0]);
+    else if(remove)payload.jpeg='';
+    if(drop){payload.party_id=drop.id;payload.note=dropNote.value;}
+    return rpc('lt_pk_catalog_art_v23',{p_box:box,p_data:payload});
+  },drop?'Düşüşü kaydet':'Kaydet');
+  if(preview)loadArt(fields);
+}
+function noteField(value=''){
+  const field=node('textarea');
+  field.name='note';field.rows=3;field.maxLength=500;field.value=value;
+  field.className='pk-note-input';
+  return field;
+}
+function saveDropNote(action,payload){
+  return rpc('lt_pk_drop_note_v221',{p_box:box,p_action:action,p_data:payload});
 }
 function addDrop(party){
-  if(!activeItems().length){catalogDialog('item','Önce kataloğa bir item ekle.');return;}
+  if(!activeItems().length){catalogEdit('item',null,{id:party.id,note:''});return;}
   const pick=choice('drop-item',activeItems().map(item=>[item.id,item.name]));
-  show('Düşen itemi ekle',[labeled('İtem',pick),node('p','Hak sahipleri · '+party.players.map(nameOf).join(', '),'muted')],
-    ()=>write('drop',{id:party.id,item:pick.value}),'Düşüşü kaydet');
+  const note=noteField();
+  show('Düşen itemi ekle',[labeled('İtem',pick),button('Yeni item ve görsel',()=>catalogEdit('item',null,{id:party.id,note:note.value})),labeled('Not (isteğe bağlı)',note),
+    node('p','Hak sahipleri · '+party.players.map(nameOf).join(', '),'muted')],
+    ()=>saveDropNote('create',{id:party.id,item:pick.value,note:note.value}),'Düşüşü kaydet');
+}
+function editNote(drop){
+  const note=noteField(drop.note||'');
+  show('Düşüş notu · '+drop.item_name,[labeled('Not (en fazla 500 karakter)',note)],
+    ()=>saveDropNote('note',{id:drop.id,revision:drop.revision,note:note.value}),'Notu kaydet');
+}
+function deleteNote(drop){
+  confirmAction('Notu sil','Yalnızca düşüş notu silinecek.',
+    ()=>saveDropNote('note',{id:drop.id,revision:drop.revision,note:''}));
+}
+function removeDrop(drop){
+  confirmAction('Düşüşü sil','Kaldırılan itemler bölümünden geri getirebilirsin.',()=>dropAction(drop,'remove_drop'));
 }
 function sell(drop){
   const price=input('price',drop.gross??drop.ask_price??'','text',12);price.inputMode='numeric';
@@ -222,7 +348,8 @@ function confirmAction(title,message,action){
   show(title,[node('p',message)],action,title);
 }
 function dropOptions(drop){
-  const ops=[];
+  const ops=[button(drop.note?'Notu düzenle':'Not ekle',()=>editNote(drop))];
+  if(drop.note)ops.push(button('Notu sil',()=>deleteNote(drop),'ghost'));
   if(drop.transferred_at){
     ops.push(button('Aktarımı geri al',()=>confirmAction('Aktarımı geri al','Bu satıştan oluşan açık alacaklar kaldırılır. Ödenen pay varsa önce ödemeyi geri al.',
       ()=>dropAction(drop,'undo_transfer'))));
@@ -233,8 +360,7 @@ function dropOptions(drop){
     ops.push(button('Düşüşü düzenle',()=>editDrop(drop)));
     if(drop.can_undo_listing)ops.push(button('İlan değişikliğini geri al',()=>confirmAction('İlan değişikliğini geri al','Bir önceki ilan fiyatı geri gelir.',()=>dropAction(drop,'undo_listing'))));
     if(drop.ask_price)ops.push(button('İlanı kaldır',()=>confirmAction('İlanı kaldır','İtem düşüş listesinde kalır.',()=>dropAction(drop,'unlist_drop'))));
-    ops.push(button('Düşüşü kaldır',()=>confirmAction('Düşüşü kaldır','Kaldırılan itemler bölümünden geri getirebilirsin.',
-      ()=>dropAction(drop,'remove_drop'))));
+    ops.push(button('Düşüşü sil',()=>removeDrop(drop),'danger'));
   }
   const options=node('div',null,'pk-actions');options.append(...ops);
   show('İşlemler · '+drop.item_name,[options],null);
@@ -272,6 +398,57 @@ function delegate(){
   if(!overview.members.length)listEmpty(rows,'Yetki verilebilecek onaylı üye yok.');
   show('Ortak kasa yetkileri',[rows],null);
 }
+async function showMyShare(){
+  if(!account)return;
+  const login=account;
+  try{
+    const result=await rpc('lt_pk_my_share_v23');
+    if(login!==account)return;
+    $('pk-my-due').textContent=format(result.due)+' alacak';
+    $('pk-my-name').textContent=(result.nickname||'Oyun adı henüz bağlı değil')+' · Hesap kodu '+result.code;
+    $('pk-my-edit').disabled=false;
+    $('pk-my-edit').onclick=()=>{
+      const value=input('game-name',result.nickname||'','text',80);
+      const entries=(result.shares||[]).map(row=>node('p',row.box+' · Alacak '+format(row.due)+' · Ödenen '+format(row.paid),'muted'));
+      const empty=node('p','Onaylanmış kasa eşleşmesi yok. Alacak 0.','muted');
+      show('Oyun adını bağla',[labeled('Oyundaki karakter adı',value),
+        node('p','Kasa yöneticisine site kullanıcı adını veya '+result.code+' hesap kodunu ilet.','muted'),...(entries.length?entries:[empty])],async()=>{
+        await rpc('lt_pk_my_share_v23',{p_nickname:value.value});await showMyShare();
+      });
+    };
+  }catch(error){if(login===account){$('pk-my-due').textContent='—';$('pk-my-name').textContent=error.message;}}
+}
+async function manageLinks(){
+  try{
+    const result=await rpc('lt_pk_links_v23',{p_box:box});
+    const list=node('div',null,'pk-list');
+    for(const row of result.links){
+      const line=node('div',null,'pk-row');
+      line.append(node('span',row.player+' · '+(row.site_name||'Site hesabı')+' '+row.code));
+      line.append(button(row.approved?'Bağı kaldır':'Onayla',()=>confirmAction(row.approved?'Bağı kaldır':'Eşleşmeyi onayla',
+        row.player+' · '+row.code,()=>rpc('lt_pk_links_v23',{p_box:box,p_data:{player_id:row.player_id,user_id:row.user_id,enabled:!row.approved}}))));
+      list.append(line);
+    }
+    if(!result.links.length)listEmpty(list,'Katalogla eşleşen kayıtlı oyun adı yok.');
+    show('Oyun adı eşleşmeleri',[list],null);
+  }catch(error){status.textContent=error.message;}
+}
+async function renderShares(party,host){
+  try{
+    const {shares:rows}=await rpc('lt_pk_party_shares_v23',{p_box:box,p_party:party.id});
+    if(!host.isConnected)return;
+    for(const row of rows){
+      const line=node('div',null,'pk-row'),label=node('div');
+      label.append(node('strong',row.name+(BigInt(row.paid)>0n&&BigInt(row.due)===0n?' ✓':'')),
+        node('small','Beklenen '+format(row.expected)+' · Aktarılacak '+format(row.pending)+' · Alacak '+format(row.due)+' · Ödenen '+format(row.paid)));
+      line.append(label);
+      if(BigInt(row.due)>0n)line.append(button('Ödeme yapıldı',()=>confirmAction('Party ödemesini kaydet',
+        row.name+' · '+format(row.due)+' · '+party.name,
+        ()=>rpc('lt_pk_pay_party_v23',{p_box:box,p_party:party.id,p_data:{id:row.player_id,amount:row.due}}))));
+      host.append(line);
+    }
+  }catch(error){if(host.isConnected)host.append(node('p',error.message,'muted'));}
+}
 function render(){
   const boxControl=$('pk-box');
   boxControl.replaceChildren(...overview.boxes.map(b=>{const o=node('option',b.name);o.value=b.id;return o;}));
@@ -281,6 +458,7 @@ function render(){
   $('pk-personal').hidden=!overview.can_create;
   $('pk-shared').hidden=!overview.can_shared;
   $('pk-new').hidden=!box;
+  $('pk-links').hidden=!box;
   $('pk-work').hidden=!box;
   if(!box){status.textContent='Kişisel kasa açabilir veya ortak kasa yetkisi isteyebilirsin.';return;}
   status.textContent='Kasa güncel.';
@@ -324,17 +502,25 @@ function render(){
     for(const [index,drop] of drops.entries()){
       const row=node('div',null,'pk-row'),title=node('div'),actions=node('div',null,'pk-actions');
       const detail=drop.sold_at?'Net '+format(BigInt(drop.gross)-BigInt(drop.fee))+' · ':drop.ask_price?'İlan '+format(drop.ask_price)+' · ':'';
+      const art=data.catalog.find(entry=>entry.id===drop.item_id);
+      title.append(catalogIcon(art));
       title.append(node('strong',drop.item_name),node('small','#'+(drops.length-index)+' · '+detail+drop.players.map(nameOf).join(', ')));
+      if(drop.note)title.append(node('p',drop.note,'pk-drop-note'));
       actions.append(node('span',drop.transferred_at?'Aktarıldı':drop.sold_at?'Satıldı':drop.ask_price?'Satışta':'Bekliyor','pk-status-chip'));
       if(!drop.transferred_at){
         if(!drop.sold_at)actions.append(button(drop.ask_price?'Fiyatı değiştir':'Satışa koy',()=>listing(drop)));
         actions.append(button(drop.sold_at?'Satışı düzenle':'Satıldı',()=>sell(drop)));
         if(drop.sold_at)actions.append(button('Oyunculara aktar',()=>transfer(drop),'gold'));
       }
+      if(!drop.sold_at)actions.append(button('Sil',()=>removeDrop(drop),'ghost'));
       actions.append(button("İşlemler",()=>dropOptions(drop),"ghost"));
       row.append(title,actions);panel.append(row);
     }
     if(!drops.length)panel.append(node('p','Bu party’ye henüz item eklenmedi.','muted'));
+    loadArt(panel);
+    const shareList=node('div',null,'pk-list');
+    panel.append(node('h3','Party payları'),node('p','Beklenen tutar satıştaki ilanlara ve %15 tahmini komisyona göre hesaplanır.','muted'),shareList);
+    renderShares(party,shareList);
     const removed=(data.removed||[]).filter(d=>d.party_id===party.id);
     if(removed.length){
       const pocket=node('details');pocket.append(node('summary','Kaldırılan itemler'));
@@ -367,13 +553,17 @@ function render(){
 }
 function sessionChanged(session){
   const id=session?.user?.id||null;
-  $('pk-auth').hidden=!!id;$('pk-signout').hidden=!id;
+  $('pk-auth').hidden=!!id;$('pk-signout').hidden=!id;$('pk-my-open').hidden=!id;
   if(id===account)return;
-  account=id;loadVersion++;data=EMPTY;overview={boxes:[],members:[]};box='';selected='';
+  account=id;loadVersion++;showMy=!!id;artCache.clear();$('pk-mine').hidden=!id;data=EMPTY;overview={boxes:[],members:[]};box='';selected='';
+  $('pk-my-due').textContent=id?'…':'0';
+  $('pk-my-name').textContent='';
+  $('pk-my-edit').disabled=true;
+  $('pk-my-edit').onclick=null;
   if(dialog.open&&!writing)dialog.close();
   $('pk-access').hidden=true;$('pk-work').hidden=true;
   status.textContent=id?'Kasa yükleniyor…':'Party Kasası için hesabına giriş yap.';
-  if(id)reload(true);
+  if(id){reload(true);showMyShare();}
 }
 $('pk-box').onchange=e=>{box=e.target.value;selected='';data=EMPTY;render();reload();};
 function openBox(shared){
@@ -386,6 +576,8 @@ function openBox(shared){
 $('pk-personal').onclick=()=>openBox(false);
 $('pk-shared').onclick=()=>openBox(true);
 $('pk-delegate').onclick=delegate;
+$('pk-links').onclick=manageLinks;
+$('pk-my-open').onclick=()=>{showMy=!showMy;$('pk-mine').hidden=!showMy;if(showMy)showMyShare();};
 $('pk-new').onclick=()=>editParty(null);
 $('pk-players').onclick=()=>catalogDialog('player');
 $('pk-items').onclick=()=>catalogDialog('item');
@@ -405,7 +597,7 @@ $('pk-form').onsubmit=async event=>{
   event.preventDefault();if(writing||!dialogAction)return;
   const id=account;writing=true;$('pk-submit').disabled=true;$('pk-form-error').hidden=true;
   status.textContent='Kaydediliyor…';
-  try{await dialogAction();dialog.close();if(account===id)await reload(true);}
+  try{await dialogAction();dialog.close();if(account===id){await reload(true);if(showMy)showMyShare();}}
   catch(error){if(dialog.open)alertForm(error);}
   finally{writing=false;$('pk-submit').disabled=false;}
 };
@@ -448,7 +640,7 @@ async function init(){
     sessionChanged(data.session);
     if(!data.session)status.textContent='Party Kasası için hesabına giriş yap.';
     client.auth.onAuthStateChange((_event,session)=>setTimeout(()=>sessionChanged(session),0));
-    setInterval(()=>{if(account&&!loading&&!writing&&!dialog.open&&!document.hidden)reload(true);},6000);
+    setInterval(()=>{if(account&&!loading&&!writing&&!dialog.open&&!document.hidden){reload(true);if(showMy)showMyShare();}},6000);
   }catch(error){status.textContent=error.message;}
 }
 init();

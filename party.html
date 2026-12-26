@@ -7,12 +7,12 @@
 <title>Party Kasası · Mecay Timer</title>
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="party.css?v=2.2.0">
+<link rel="stylesheet" href="party.css?v=2.3.0">
 <script defer src="config.js"></script>
-<script defer src="party.js?v=2.2.0"></script>
+<script defer src="party.js?v=2.3.0"></script>
 </head>
 <body class="party-page">
-<header class="topbar"><nav class="shell pk-nav"><a class="brand" href="./"><img src="assets/icon.svg" width="36" height="36" alt=""><span>MECAY <b>TIMER</b></span></a><div><a class="btn ghost" href="./">Sayaçlar</a><button class="btn ghost" id="pk-signout" hidden>Çıkış yap</button></div></nav></header>
+<header class="topbar"><nav class="shell pk-nav"><a class="brand" href="./"><img src="assets/icon.svg" width="36" height="36" alt=""><span>MECAY <b>TIMER</b></span></a><div><a class="btn ghost" href="./">Sayaçlar</a><button class="btn outline" id="pk-my-open" hidden>Payım</button><button class="btn ghost" id="pk-signout" hidden>Çıkış yap</button></div></nav></header>
 <main class="shell pk-main">
   <div class="pk-title"><h1>Party Kasası<span class="gold-text">.</span></h1><p class="muted" id="pk-status" role="status">Bağlanıyor…</p></div>
   <section id="pk-auth" class="pk-panel" hidden>
@@ -23,11 +23,17 @@
       <div class="pk-actions"><button class="btn gold">Giriş yap</button><a class="btn ghost" href="./">Hesap ve üyelik</a></div>
     </form>
   </section>
+  <section id="pk-mine" class="pk-panel pk-my-panel" hidden>
+    <div><h2>Benim payım</h2><p id="pk-my-name" class="muted"></p></div>
+    <strong id="pk-my-due">0</strong>
+    <button id="pk-my-edit" class="btn outline" type="button">Oyun adını bağla</button>
+  </section>
   <section id="pk-access" class="pk-panel pk-access" hidden>
     <label class="field">Kasa<select id="pk-box"></select></label>
     <button class="btn outline" id="pk-personal" hidden>Kişisel kasa aç</button>
     <button class="btn outline" id="pk-shared" hidden>Ortak kasa aç</button>
     <button class="btn outline" id="pk-delegate" hidden>Ortak kasa yetkileri</button>
+    <button class="btn outline" id="pk-links" hidden>Oyun adı eşleşmeleri</button>
     <button class="btn gold" id="pk-new" hidden>Party kur</button>
   </section>
   <section id="pk-work" hidden>
