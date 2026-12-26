@@ -285,9 +285,17 @@ function catalogDialog(kind,message=''){
   if(!rows.length)listEmpty(list,'Bu katalog henüz boş.');
   const actions=node('div',null,'pk-actions');
   actions.append(button(kind==='player'?'Oyuncu ekle':'İtem ekle',()=>catalogEdit(kind,null),'gold'));
-  if(kind==='item')actions.append(button('Toplu item ekle',()=>bulkItems()));
+  if(kind==='item')actions.append(button('Toplu item ekle',bulkItems),button('Kataloğu tamamla',reuseCatalog));
   show(kind==='player'?'Oyuncu kataloğu':'İtem kataloğu',[...(message?[node('p',message,'muted')]:[]),actions,list],null);
   if(kind==='item')loadArt(list);
+}
+function reuseCatalog(){
+  const scope=box;
+  let updated;
+  show('Kataloğu tamamla',[node('p','Erişebildiğin aynı türdeki kasalardan eksik itemler, türler, nadirlikler ve görseller alınır.')],
+    async()=>{updated=await rpc('lt_pk_catalog_reuse_v253',{p_box:scope});},
+    'Kataloğu tamamla',
+    ()=>{if(scope===box)status.textContent=updated.added+' item eklendi · '+updated.filled+' item tamamlandı.';});
 }
 async function packImage(file){
   if(!file||file.size>20*1024*1024)throw Error('En fazla 20 MB boyutunda bir görsel seç.');
@@ -313,8 +321,8 @@ function catalogIcon(entry){return iconOf(entry?.id,entry?.image_revision,entry?
 function loadArt(host){
   const scope=box;if(scope)placeArt(host,scope,ids=>rpc('lt_pk_images_v23',{p_box:scope,p_ids:ids}));
 }
-function itemDraft(entry=null){
-  const name=input('item-name',entry?.name||''),type=choice('item-type',itemTypes);
+function itemDraft(entry=null,initialPhoto=null,initialName=''){
+  const name=input('item-name',entry?.name||initialName),type=choice('item-type',itemTypes);
   type.value=entry?.item_type||'other';
   const rarity=choice('item-rarity',Object.entries(rarities).map(([value,[text]])=>[value,text]));
   rarity.value=entry?.rarity||'normal';
@@ -324,31 +332,34 @@ function itemDraft(entry=null){
   metadata.append(labeled('İtem türü',type),labeled('Nadirlik',rarity));
   const visual=node('div',null,'pk-draft-image');visual.append(preview,labeled('İtem görseli',file));
   host.append(labeled('İtem adı',name),metadata,visual,sample);
-  let remove=false,prepared=null;
+  let remove=false,prepared=null,photo=initialPhoto;
   function update(){sample.style.color=rarities[rarity.value][1];sample.textContent=name.value||'İtem adı';}
   name.addEventListener('input',update);rarity.addEventListener('change',update);update();
-  if(entry?.image_revision)host.append(button('Görseli kaldır',()=>{
-    remove=true;file.value='';prepared=null;delete preview.dataset.item;
+  if(entry?.image_revision||initialPhoto)host.append(button('Görseli kaldır',()=>{
+    remove=true;file.value='';prepared=null;photo=null;delete preview.dataset.item;
     preview.dataset.ready='no';preview.querySelector('img').removeAttribute('src');
   },'ghost'));
   function packed(selected){
     if(prepared?.file!==selected)prepared={file:selected,result:packImage(selected)};
     return prepared.result;
   }
-  file.addEventListener('change',async()=>{
-    const selected=file.files[0];
+  async function previewPhoto(){
+    const selected=photo;
     if(!selected)return;
     try{
       const jpeg=await packed(selected);
-      if(file.files[0]!==selected||!host.isConnected)return;
+      if(photo!==selected||!host.isConnected)return;
       delete preview.dataset.item;remove=false;
       preview.querySelector('img').src='data:image/jpeg;base64,'+jpeg;preview.dataset.ready='yes';
-    }catch(error){if(host.isConnected&&file.files[0]===selected)alertForm(error);}
+    }catch(error){if(host.isConnected&&photo===selected)alertForm(error);}
+  }
+  file.addEventListener('change',()=>{
+    if(file.files[0]){photo=file.files[0];previewPhoto();}
   });
-  return {host,async value(){
+  return {host,previewPhoto,pristine:()=>!entry&&!photo&&!name.value.trim()&&type.value==='other'&&rarity.value==='normal',async value(){
     const payload={id:entry?.id??null,kind:'item',name:name.value.trim(),item_type:type.value,rarity:rarity.value};
     if(!payload.name)throw Error('İtem adı gir.');
-    if(file.files.length)payload.jpeg=await packed(file.files[0]);
+    if(photo)payload.jpeg=await packed(photo);
     else if(remove)payload.jpeg='';
     return payload;
   }};
@@ -371,28 +382,44 @@ function catalogEdit(kind,entry,drop){
 }
 function bulkItems(){
   const list=node('div',null,'pk-bulk-list'),drafts=[];
-  const add=button('Satır ekle',addDraft);
-  function addDraft(){
+  const add=button('Satır ekle',()=>addDraft());
+  const files=node('input');files.type='file';files.multiple=true;files.accept='image/png,image/jpeg,image/webp,image/gif';
+  function addDraft(entry=null,photo=null,name=''){
     if(drafts.length>=20)return;
-    const draft=itemDraft();
+    const draft=itemDraft(entry,photo,name);
     const section=node('section',null,'pk-bulk-row');
     const heading=node('div',null,'pk-dialog-title');
     const caption=node('strong');heading.append(caption,button('Satırı kaldır',()=>{
       if(drafts.length===1)return;
       drafts.splice(drafts.indexOf(draft),1);section.remove();renumber();
     },'ghost'));
-    draft.caption=caption;drafts.push(draft);
+    draft.caption=caption;draft.section=section;drafts.push(draft);
     section.append(heading,draft.host);list.append(section);renumber();
+    if(photo)draft.previewPhoto();
   }
   function renumber(){
     drafts.forEach((draft,index)=>{draft.caption.textContent=(index+1)+'. item';});
     add.disabled=drafts.length>=20;
   }
+  files.addEventListener('change',()=>{
+    if(writing)return;
+    const selected=[...files.files];files.value='';
+    if(!selected.length)return;
+    const blank=drafts.filter(draft=>draft.pristine());
+    if(drafts.length-blank.length+selected.length>20){alertForm(Error('Bir işlemde en fazla 20 item seç.'));return;}
+    for(const draft of blank){draft.section.remove();drafts.splice(drafts.indexOf(draft),1);}
+    const names=new Map(activeItems().map(item=>[item.name.normalize('NFC').toLocaleLowerCase('tr-TR'),item]));
+    for(const file of selected){
+      const label=file.name.replace(/\.[^.]+$/,'').trim();
+      addDraft(names.get(label.normalize('NFC').toLocaleLowerCase('tr-TR')),file,label);
+    }
+  });
   addDraft();addDraft();
-  show('Toplu item ekle',[list,add],async()=>{
+  show('Toplu item ekle',[labeled('Birden çok fotoğraf seç',files),
+    node('p','Dosya adı item adı olarak gelir. Aynı adlı kayıt varsa türü ve nadirliği korunarak düzenleme için açılır.','muted'),list,add],async()=>{
     const values=[];
     for(const draft of drafts)values.push(await draft.value());
-    await rpc('lt_pk_catalog_bulk_v25',{p_box:box,p_items:values});
+    await rpc('lt_pk_catalog_bulk_v253',{p_box:box,p_items:values});
   },'İtemleri kaydet');
 }
 function noteField(value=''){
@@ -594,10 +621,11 @@ async function showMyShare(){
   if(!account)return;
   const login=account;
   try{
-    const result=await rpc('lt_pk_my_share_v23');
+    const result=await rpc('lt_pk_my_link_state_v253');
     if(login!==account)return;
     $('pk-my-due').textContent=format(result.due)+' alacak';
-    $('pk-my-name').textContent=(result.nickname||'Oyun adı henüz bağlı değil')+' · Hesap kodu '+result.code;
+    const state=result.approved?(result.active?'Aktif party var':'Onaylı · aktif party bekleniyor'):'Kasa yöneticisi onayı bekleniyor';
+    $('pk-my-name').textContent=(result.nickname?result.nickname+' · '+state:'Oyun adı henüz bağlı değil')+' · Hesap kodu '+result.code;
     $('pk-my-edit').disabled=false;
     $('pk-my-edit').textContent=result.nickname?'Oyun nickini düzenle':'Oyun nickini bağla';
     $('pk-my-edit').onclick=()=>{
@@ -606,7 +634,7 @@ async function showMyShare(){
       const empty=node('p','Onaylanmış kasa eşleşmesi yok. Alacak 0.','muted');
       show('Oyun nickini bağla',[labeled('Oyundaki karakter adı',value),
         node('p','Kasa yöneticisine site kullanıcı adını veya '+result.code+' hesap kodunu ilet.','muted'),...(entries.length?entries:[empty])],async()=>{
-        await rpc('lt_pk_my_share_v23',{p_nickname:value.value});await showMyShare();
+        await rpc('lt_pk_my_link_state_v253',{p_nickname:value.value});await showMyShare();
       });
     };
   }catch(error){if(login===account){$('pk-my-due').textContent='—';$('pk-my-name').textContent=error.message;}}
