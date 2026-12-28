@@ -916,7 +916,7 @@ $('pk-form').onsubmit=async event=>{
   catch(error){if(dialog.open)alertForm(error);}
   finally{writing=false;$('pk-submit').disabled=false;}
 };
-$('pk-signout').onclick=async()=>{try{await client.auth.signOut();sessionChanged(null);}catch(error){status.textContent=error.message;}};
+$('pk-signout').onclick=async()=>{try{await client.auth.signOut({scope:'local'});sessionChanged(null);}catch(error){status.textContent=error.message;}};
 $('pk-login').onsubmit=async event=>{
   event.preventDefault();
   const form=event.currentTarget,values=new FormData(form),identifier=String(values.get('identifier')).trim(),password=values.get('password');
